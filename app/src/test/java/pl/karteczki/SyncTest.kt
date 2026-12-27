@@ -193,7 +193,7 @@ class SyncTest(private val real: Boolean) {
         fun load() = runBlocking {
             repo.importJoplin(File.createTempFile("res", ""), {}) { SyncTest::class.java.getResourceAsStream("/joplin.jex")!! }
         }
-        assertEquals("Zaimportowane notatki: 3\nZdjęcia: 1\nZałączniki inne niż zdjęcia, których Karteczki nie obsługują: 1. W tekście zostały ich nazwy.", load().toString())
+        assertEquals("Zaimportowane notatki: 3\nZdjęcia: 1\nZałączniki inne niż zdjęcia, których Karteczki nie obsługują: 1. W tekście zostały ich nazwy.", load().text(repo.context))
         sync()
         val cake = remote().single { it.getString("title") == "Szarlotka" }
         val path = images(cake.getString("content")).single()
@@ -202,7 +202,7 @@ class SyncTest(private val real: Boolean) {
         assertEquals("Dom/Kuchnia", cake.getString("category"))
         assertEquals(setOf("Szarlotka", "Kup mleko", "Oddaj książkę"), remote().map { it.getString("title") }.toSet())
         assertTrue(local().all { it.dirty == 0 } && local().any { it.content == "- [ ] Kup mleko" && it.reminder.startsWith("2031-01-0") })
-        assertTrue(load().toString().startsWith("Zaimportowane notatki: 0\nPominięte, bo już były zaimportowane: 3"))
+        assertTrue(load().text(repo.context).startsWith("Zaimportowane notatki: 0\nPominięte, bo już były zaimportowane: 3"))
         sync()
         assertEquals(3, remote().size)
     }

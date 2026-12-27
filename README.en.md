@@ -1,0 +1,105 @@
+# StickyNotes
+
+[Polski](README.md) | **English**
+
+A Google Keep-style notes app for Android that syncs with your own Nextcloud. Every note is a plain Markdown file, so you can also open it in a browser or in other apps.
+
+On phones set to Polish, the app is in Polish and is called Karteczki. It is the same app and the same APK.
+
+<p>
+  <img src="docs/en/list.png" width="24%" alt="Notes shown as colorful cards">
+  <img src="docs/en/reminder.png" width="24%" alt="Choosing a reminder time">
+  <img src="docs/en/format-bar.png" width="24%" alt="Editor with a checklist and the format bar">
+  <img src="docs/en/dark.png" width="24%" alt="Dark theme and note colors">
+</p>
+
+## Features
+
+- **Notes and checklists** with colors, background patterns, several labels per note, pinning, an archive and search
+- **Convenient checklists**: drag items together with their sub-items, checked items move to the bottom, delete all checked items at once
+- **Select several notes** by long-pressing a card, and **sort** by edit date or title
+- **Live Markdown formatting**: the markers show only on the line you are typing
+- **Format bar** with undo and redo
+- **Photos** from the camera, the gallery and the Android share menu
+- **Reminders**: one-time, daily, weekly, monthly and yearly
+- **Widgets**: “Notes” (all, pinned or a single label) and “Note”, where you can tick off a checklist on the home screen
+- **Import from Joplin** from a JEX file, including photos
+- **Works offline**: changes are sent when the network is back
+- **Light and dark theme**, following the phone or chosen in Settings
+- **English and Polish**, following the phone's language; on Android 13 or newer you can also choose the language for this app in the system settings
+
+<p>
+  <img src="docs/en/widget-notes.png" width="38%" alt="Notes widget">
+  <img src="docs/en/widget-note.png" width="30%" alt="Note widget with a checklist">
+</p>
+
+## Requirements
+
+- Android 9 or newer
+- Nextcloud with the [Notes](https://apps.nextcloud.com/apps/notes) app 4.1 or newer enabled (photos need 4.12.3), reachable over HTTPS
+
+## Getting started
+
+1. Install and enable Notes in Nextcloud.
+2. Download the APK from the [latest release](https://github.com/artekw/nc-stickynotes/releases/latest) and install it on your phone.
+3. In the app, enter your server address and log in through the browser. StickyNotes gets its own app password, which you can revoke at any time in the Nextcloud settings.
+
+The message “API not found” usually means that the Notes app is not installed or not enabled.
+
+## How notes look in Nextcloud
+
+| In StickyNotes | In Nextcloud |
+|---|---|
+| first label | subfolder / category |
+| further labels | a `<!-- labels:Work\|Urgent -->` comment at the end of the file |
+| pin | favorite |
+| archive | the `Archiwum/` folder |
+| color or background pattern | a `<!-- color:red -->` comment at the end of the file |
+| reminder | a `<!-- reminder:2026-11-10T18:00 weekly -->` comment at the end of the file |
+| photos | files in `.attachments.<id>/`, `![](…)` in the note |
+| checklist | `- [ ]` / `- [x]` |
+| delete | Nextcloud trash |
+
+- **Archive:** the folder is called `Archiwum` (Polish for “archive”) in every language, so phones set to different languages share the same archive.
+- **Labels:** adding another label does not move the file. If you remove the first label, the file moves to the folder of the next one. Versions 1.7 and older show the comment with further labels as text.
+- **Conflicts:** if the same note changes in two places at once, both versions are kept, and “(conflict)” is added to the title of the local one.
+- **Photos** are scaled down to 2048 px and lose their EXIF data, including location. Removing a photo from a note does not delete the file in Nextcloud; it is deleted together with the note.
+
+## Import from Joplin
+
+Export your notes from Joplin to a JEX file, then choose **Settings → Import from Joplin** in StickyNotes.
+
+| In Joplin | In StickyNotes |
+|---|---|
+| notebook (also nested) | label, e.g. `Home/Kitchen` |
+| tags | `#tag` at the end of the note |
+| to-do | a checkbox with the to-do's title |
+| to-do due date | reminder |
+| images | photos (up to 2048 px, JPEG) |
+| other attachments | only the name, in the text |
+
+Importing again on the same phone skips notes that are already there. Encrypted and locked notes are skipped.
+
+## Building
+
+You need JDK 21 and the Android SDK (the `ANDROID_HOME` variable), or simply Android Studio.
+
+```sh
+./gradlew assembleRelease
+```
+
+The APK is written to `app/build/outputs/apk/release/`. It is signed with the local debug key, so use your own key before publishing. An update installs over an older version only if both have the same signature.
+
+## Tests
+
+```sh
+./gradlew testDebugUnitTest
+```
+
+They run without an emulator, against a fake API. To run the sync scenarios against a real server as well, set `NC_URL`, `NC_USER` and `NC_PASSWORD`.
+
+> **Warning:** use a test account. The tests delete all notes from it.
+
+## License
+
+[MIT](LICENSE). The DM Sans and Playfair Display fonts (OFL) and the Lucide icons (ISC) have their licenses in `app/src/main/assets/licenses`.

@@ -65,6 +65,18 @@ class WidgetTest {
         assertTrue("Brak notatek" in render("widget-pusty", 180, 200) { NotesContent(emptyList(), "pinned") })
     }
 
+    @Test @Config(qualifiers = "en-w400dp-h800dp-xhdpi") fun `widzety po angielsku`() {
+        val english = listOf(
+            Note("a", "Shopping", "- [x] milk\n- [ ] bread\n- [ ] coffee, **whole bean**", "yellow", "Home", extra = listOf("Urgent")),
+            Note("b", "Mountain trip", "## Plan\n- a place to stay\n- *map*", "travel", "Travel", favorite = true, reminder = "2030-06-10T09:00 yearly"),
+            Note("c", content = "The guest Wi-Fi password is on the fridge"),
+        )
+        val all = render("en-widget-notatki", 340, 300) { NotesContent(english, "") }
+        assertTrue("$all", "Notes" in all && "Done: 1" in all)
+        render("en-widget-notatka", 200, 220) { NoteContent(english[0], true, 1) }
+        assertTrue(render("en-widget-brak", 200, 120) { NoteContent(null, true, 1) }.single().startsWith("Note unavailable"))
+    }
+
     @Test fun `widzet z jedna notatka`() {
         val one = render("widget-notatka", 200, 220) { NoteContent(notes[0], true, 1) }
         assertTrue("$one", one.containsAll(listOf("Zakupy", "mleko", "chleb", "kawa ziarnista")))

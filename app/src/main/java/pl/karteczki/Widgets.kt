@@ -166,21 +166,21 @@ fun NotesContent(all: List<Note>?, filter: String) {
     Column(GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp).background(PAGE).padding(12.dp, 10.dp, 12.dp, 0.dp)) {
         Row(GlanceModifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                label ?: if (filter == "pinned") "Przypięte" else "Notatki",
+                label ?: context.getString(if (filter == "pinned") R.string.pinned else R.string.notes),
                 GlanceModifier.defaultWeight().clickable(actionStartActivity(openIntent(context, Intent.ACTION_MAIN))),
                 TextStyle(INK, 22.sp, FontWeight.Bold, fontFamily = FontFamily.Serif), maxLines = 1,
             )
             Box(GlanceModifier.size(40.dp).clickable(actionStartActivity(openIntent(context, MainActivity.NEW_LIST, label = label.orEmpty()))), Alignment.Center) {
-                Icon(R.drawable.ic_list_checks, INK, 20.dp, "Nowa lista")
+                Icon(R.drawable.ic_list_checks, INK, 20.dp, context.getString(R.string.new_list))
             }
             Spacer(GlanceModifier.width(6.dp))
             Box(GlanceModifier.size(40.dp).cornerRadius(20.dp).background(BUTTON)
                 .clickable(actionStartActivity(openIntent(context, MainActivity.NEW, label = label.orEmpty()))), Alignment.Center) {
-                Icon(R.drawable.ic_pencil_line, ON_BUTTON, 20.dp, "Nowa notatka")
+                Icon(R.drawable.ic_pencil_line, ON_BUTTON, 20.dp, context.getString(R.string.new_note))
             }
         }
         if (notes.isEmpty()) Box(GlanceModifier.fillMaxSize(), Alignment.Center) {
-            if (all != null) Text("Brak notatek", style = style(MUTED))
+            if (all != null) Text(context.getString(R.string.no_notes), style = style(MUTED))
         } else {
             val columns = if (LocalSize.current.width >= 280.dp) 2 else 1
             // Wiersze zamiast LazyVerticalGrid, bo GridView ucina karty wyższe od sąsiednich.
@@ -214,7 +214,7 @@ private fun WidgetCard(note: Note, open: Intent) {
             }
             Text(l.text, style = style(INK, 13.sp), maxLines = if (l.checked != null) 1 else 3)
         }
-        if (done > 0) Text("Zrobione: $done", GlanceModifier.padding(top = 3.dp), style(muted, 12.sp))
+        if (done > 0) Text(LocalContext.current.getString(R.string.done_count, done), GlanceModifier.padding(top = 3.dp), style(muted, 12.sp))
         if (note.labels.isNotEmpty()) Text(note.labels.joinToString("  ") { "# $it" }, GlanceModifier.padding(top = 5.dp), style(muted, 12.sp), maxLines = 1)
         ReminderLine(note, muted)
     }
@@ -244,7 +244,7 @@ fun NoteContent(note: Note?, loaded: Boolean, widget: Int) {
         val setup = Intent(context, WidgetSetupActivity::class.java).setData(Uri.fromParts("karteczki", "setup/$widget", null))
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget)
         Box(root.padding(16.dp).clickable(actionStartActivity(setup)), Alignment.Center) {
-            if (loaded) Text("Notatka niedostępna. Dotknij, aby wybrać inną.", style = style(muted))
+            if (loaded) Text(context.getString(R.string.widget_unavailable), style = style(muted))
         }
         return
     }
@@ -263,7 +263,7 @@ fun NoteContent(note: Note?, loaded: Boolean, widget: Int) {
                     val indent = l.prefix.takeWhile { it == ' ' }.length.coerceAtMost(8) * 5
                     Row(
                         GlanceModifier.fillMaxWidth().padding(start = indent.dp, top = 9.dp, bottom = 9.dp).clickable(if (note.readonly) open else toggle)
-                            .semantics { contentDescription = "$text, ${if (l.checked) "zaznaczone" else "niezaznaczone"}" },
+                            .semantics { contentDescription = "$text, ${context.getString(if (l.checked) R.string.checked else R.string.unchecked)}" },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(if (l.checked) R.drawable.ic_square_check else R.drawable.ic_square, if (l.checked) ACCENT else muted, 20.dp)

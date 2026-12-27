@@ -1,6 +1,7 @@
 package pl.karteczki
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import android.content.Context
@@ -82,7 +83,7 @@ val Dark = darkColorScheme(
 fun AppTheme(content: @Composable () -> Unit) =
     MaterialTheme(if (isSystemInDarkTheme()) Dark else Light, typography = Type, content = content)
 
-val THEMES = listOf("" to "Jak w telefonie", "light" to "Jasny", "dark" to "Ciemny")
+val THEMES = listOf("" to R.string.theme_system, "light" to R.string.theme_light, "dark" to R.string.theme_dark)
 
 /** Motyw z ustawień podmieniamy w konfiguracji okna, więc obejmuje też paski systemowe i wybór daty. */
 abstract class ThemedActivity : ComponentActivity() {
@@ -104,26 +105,26 @@ private const val LINES = -1
 private const val WAVES = -2
 
 /** Tło notatki; [id] trafia do pliku. [pattern] to ikona do powielenia albo LINES / WAVES. */
-class NoteColor(val id: String, val name: String, val light: Long, val dark: Long, @param:DrawableRes val pattern: Int = 0)
+class NoteColor(val id: String, @param:StringRes val name: Int, val light: Long, val dark: Long, @param:DrawableRes val pattern: Int = 0)
 
 val COLORS = listOf(
-    NoteColor("", "Bez koloru", 0xFFFFFFFF, 0xFF1C1D21),
-    NoteColor("red", "Czerwony", 0xFFFFE8E4, 0xFF431F1D),
-    NoteColor("orange", "Pomarańczowy", 0xFFFFEAD6, 0xFF42270F),
-    NoteColor("yellow", "Żółty", 0xFFFFF3CA, 0xFF372A08),
-    NoteColor("green", "Zielony", 0xFFE0F7E4, 0xFF19331F),
-    NoteColor("teal", "Morski", 0xFFDAF7F6, 0xFF083332),
-    NoteColor("blue", "Niebieski", 0xFFE0F3FF, 0xFF102F47),
-    NoteColor("indigo", "Granatowy", 0xFFECEEFF, 0xFF27274A),
-    NoteColor("purple", "Fioletowy", 0xFFFAEAFD, 0xFF36223B),
-    NoteColor("pink", "Różowy", 0xFFFFE8F3, 0xFF432032),
-    NoteColor("brown", "Brązowy", 0xFFFAEDE5, 0xFF38271E),
+    NoteColor("", R.string.color_none, 0xFFFFFFFF, 0xFF1C1D21),
+    NoteColor("red", R.string.color_red, 0xFFFFE8E4, 0xFF431F1D),
+    NoteColor("orange", R.string.color_orange, 0xFFFFEAD6, 0xFF42270F),
+    NoteColor("yellow", R.string.color_yellow, 0xFFFFF3CA, 0xFF372A08),
+    NoteColor("green", R.string.color_green, 0xFFE0F7E4, 0xFF19331F),
+    NoteColor("teal", R.string.color_teal, 0xFFDAF7F6, 0xFF083332),
+    NoteColor("blue", R.string.color_blue, 0xFFE0F3FF, 0xFF102F47),
+    NoteColor("indigo", R.string.color_indigo, 0xFFECEEFF, 0xFF27274A),
+    NoteColor("purple", R.string.color_purple, 0xFFFAEAFD, 0xFF36223B),
+    NoteColor("pink", R.string.color_pink, 0xFFFFE8F3, 0xFF432032),
+    NoteColor("brown", R.string.color_brown, 0xFFFAEDE5, 0xFF38271E),
 )
 val PATTERNS = listOf(
-    NoteColor("lines", "Linie", 0xFFE0F3FF, 0xFF102F47, LINES),
-    NoteColor("waves", "Fale", 0xFFE0F7E4, 0xFF19331F, WAVES),
-    NoteColor("travel", "Podróż", 0xFFDAF7F6, 0xFF083332, R.drawable.ic_plane),
-    NoteColor("shopping", "Zakupy", 0xFFFFE8E4, 0xFF431F1D, R.drawable.ic_shopping_bag),
+    NoteColor("lines", R.string.pattern_lines, 0xFFE0F3FF, 0xFF102F47, LINES),
+    NoteColor("waves", R.string.pattern_waves, 0xFFE0F7E4, 0xFF19331F, WAVES),
+    NoteColor("travel", R.string.pattern_travel, 0xFFDAF7F6, 0xFF083332, R.drawable.ic_plane),
+    NoteColor("shopping", R.string.pattern_shopping, 0xFFFFE8E4, 0xFF431F1D, R.drawable.ic_shopping_bag),
 )
 
 /** Odcienie liczone z tła i koloru tekstu, więc pasują do każdego koloru w obu motywach. */

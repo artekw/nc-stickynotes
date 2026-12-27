@@ -41,13 +41,13 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
-        <receiver android:name=".NotesWidgetReceiver" android:exported="true" android:label="@string/notes_widget">
+        <receiver android:name=".NotesWidgetReceiver" android:exported="true" android:label="@string/notes">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_notes" />
         </receiver>
-        <receiver android:name=".NoteWidgetReceiver" android:exported="true" android:label="@string/note_widget">
+        <receiver android:name=".NoteWidgetReceiver" android:exported="true" android:label="@string/note">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

@@ -12,9 +12,11 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
@@ -382,8 +384,58 @@ class UiTest {
     }
 
     @Test @Config(qualifiers = "+night") fun `ciemny motyw`() {
-        for (c in COLORS + PATTERNS) repo.save(Note(title = c.name, content = "tekst", color = c.id))
+        for (c in COLORS + PATTERNS) repo.save(Note(title = ui.activity.getString(c.name), content = "tekst", color = c.id))
         waitForNotes { it.size == (COLORS + PATTERNS).size }
         shot("ciemny")
+    }
+
+    @Test @Config(qualifiers = "en-w400dp-h800dp-xhdpi") fun `wersja angielska`() {
+        listOf(
+            Note(title = "Shopping", content = "- [x] milk\n- [ ] bread\n- [ ] coffee, **whole bean**", color = "yellow", favorite = true, label = "Home"),
+            Note(title = "Mountain trip", content = "## Plan\n- a place to stay\n- *map* and `GPX`\n\nMore: [website](https://example.com)", color = "travel", label = "Travel"),
+            Note(content = "The guest Wi-Fi password is on the fridge"),
+            Note(title = "Ideas", content = "> quote of the day\n\nWrite a **shorter** text, the ~~longer~~ one is out", color = "waves"),
+            Note(title = "Budget", content = "- rent\n- food\n- **trip**: 900\n\nGoal: save 20%", color = "lines", favorite = true, label = "Money"),
+            Note(title = "Old", content = "x", archived = true),
+        ).forEach(repo::save)
+        waitForNotes { it.size == 6 }
+        shot("en-lista")
+        fun noPolish() = ui.onAllNodes(SemanticsMatcher("polski tekst") { n ->
+            (n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
+                .any { t -> t.any { it in "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ" } }
+        }).assertCountEquals(0)
+        noPolish()
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithText("StickyNotes").assertIsDisplayed()
+        shot("en-menu")
+        ui.onNodeWithText("Archive").performClick()
+        ui.onNodeWithText("Old").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithText("Settings").performScrollTo().performClick()
+        ui.onNodeWithText("StickyNotes, version 1.", substring = true).assertIsDisplayed()
+        noPolish()
+        shot("en-ustawienia", (ui.onNodeWithText("Dark").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
+        ui.onNodeWithText("Import from Joplin").performScrollTo().performClick()
+        noPolish()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithText("Notes").performClick()
+        ui.onNodeWithText("Shopping").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size > 2 }
+        ui.onNodeWithText("Edited today  ·  Words: 6").assertIsDisplayed()
+        ui.onNodeWithText("bread").performClick()
+        ui.onNodeWithContentDescription("Bold").assertIsDisplayed()
+        noPolish()
+        shot("en-pasek")
+        ui.onNodeWithContentDescription("Reminder").performClick()
+        ui.onNodeWithText("Tomorrow morning").assertIsDisplayed()
+        noPolish()
+        shot("en-przypomnienie", (ui.onNodeWithText("Tomorrow morning").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
+    }
+
+    @Test @Config(qualifiers = "en-w400dp-h800dp-night-xhdpi") fun `ciemny motyw po angielsku`() {
+        for (c in COLORS + PATTERNS) repo.save(Note(title = ui.activity.getString(c.name), content = "text", color = c.id))
+        waitForNotes { it.size == (COLORS + PATTERNS).size }
+        shot("en-ciemny")
     }
 }

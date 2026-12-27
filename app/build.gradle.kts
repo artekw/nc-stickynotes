@@ -10,8 +10,8 @@ android {
         applicationId = "pl.karteczki"
         minSdk = 28
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.8.1"
+        versionCode = 15
+        versionName = "1.8.2"
     }
     buildTypes {
         release {
@@ -22,6 +22,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+    androidResources { generateLocaleConfig = true } // język aplikacji do wyboru w ustawieniach Androida 13+
     buildFeatures { compose = true }
     testOptions.unitTests.isIncludeAndroidResources = true
 }
