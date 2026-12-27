@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -132,7 +133,10 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-                Text("Karteczki", Modifier.padding(16.dp, 20.dp), style = MaterialTheme.typography.displaySmall)
+                Row(Modifier.padding(16.dp, 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.logo), null, Modifier.size(44.dp))
+                    Text("Karteczki", style = MaterialTheme.typography.displaySmall)
+                }
                 DrawerItem("Notatki", R.drawable.ic_notebook_pen, !archive && label == null) { show(false, null) }
                 DrawerItem("Archiwum", R.drawable.ic_archive, archive) { show(true, null) }
                 val labels = all.orEmpty().map { it.label }.filter { it.isNotEmpty() }.distinct().sorted()
