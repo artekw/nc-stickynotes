@@ -159,7 +159,9 @@ class UiTest {
 
     @Test fun `import z Joplina`() {
         ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithText("Ustawienia").performScrollTo().performClick()
         ui.onNodeWithText("Importuj z Joplin").performScrollTo().performClick()
+        ui.onNodeWithText("Motyw", ignoreCase = true).assertDoesNotExist()
         shot("import", (ui.onNodeWithText("Wybierz plik").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
         ui.onNodeWithText("Anuluj").performClick()
         repo.startImport(File.createTempFile("res", "")) { UiTest::class.java.getResourceAsStream("/joplin.jex")!! }

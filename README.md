@@ -61,7 +61,7 @@ Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest 
 
 ## Import z Joplin
 
-Wyeksportuj notatki z Joplina do pliku JEX, a potem wybierz w menu Karteczek **Importuj z Joplin**.
+Wyeksportuj notatki z Joplina do pliku JEX, a potem wybierz w Karteczkach **Ustawienia → Importuj z Joplin**.
 
 | W Joplinie | W Karteczkach |
 |---|---|
