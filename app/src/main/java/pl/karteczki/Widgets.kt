@@ -157,7 +157,7 @@ fun NotesContent(all: List<Note>?, filter: String) {
     val label = filter.removePrefix("label:").takeIf { it != filter }
     val notes = all.orEmpty().filter {
         !it.archived && when {
-            label != null -> it.label == label
+            label != null -> label in it.labels
             filter == "pinned" -> it.favorite
             else -> true
         }
@@ -215,7 +215,7 @@ private fun WidgetCard(note: Note, open: Intent) {
             Text(l.text, style = style(INK, 13.sp), maxLines = if (l.checked != null) 1 else 3)
         }
         if (done > 0) Text("Zrobione: $done", GlanceModifier.padding(top = 3.dp), style(muted, 12.sp))
-        if (note.label.isNotEmpty()) Text("# ${note.label}", GlanceModifier.padding(top = 5.dp), style(muted, 12.sp), maxLines = 1)
+        if (note.labels.isNotEmpty()) Text(note.labels.joinToString("  ") { "# $it" }, GlanceModifier.padding(top = 5.dp), style(muted, 12.sp), maxLines = 1)
         ReminderLine(note, muted)
     }
 }

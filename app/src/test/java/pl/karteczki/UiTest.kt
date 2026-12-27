@@ -11,8 +11,17 @@ import android.view.View
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -44,8 +53,8 @@ class UiTest {
     private val repo get() = ui.activity.repo
 
     /** Zrzuty lądują w app/build/screenshots. */
-    private fun shot(name: String, view: View = ui.activity.window.decorView) {
-        ui.waitForIdle()
+    private fun shot(name: String, view: View = ui.activity.window.decorView, wait: Boolean = true) {
+        if (wait) ui.waitForIdle()
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         ui.runOnUiThread { view.draw(Canvas(bitmap)) }
         File("build/screenshots").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -242,9 +251,9 @@ class UiTest {
         ui.onNodeWithText("Banan").performClick()
         // Przy tym oknie automatyczne waitForIdle nigdy się nie kończy, choć aplikacja nic już nie przelicza.
         ui.mainClock.autoAdvance = false
-        ui.onNodeWithContentDescription("Etykieta").performClick()
+        ui.onNodeWithContentDescription("Etykiety").performClick()
         pump()
-        ui.onNodeWithText("Nazwa").performTextInput("Owoce")
+        ui.onNodeWithText("Nowa etykieta").performTextInput("Owoce")
         pump()
         var changes = 0
         val observer = Snapshot.registerApplyObserver { _, _ -> changes++ }
@@ -316,6 +325,58 @@ class UiTest {
         ui.onNodeWithText("Jutro rano").performClick()
         ui.onNodeWithContentDescription("Wstecz").performClick()
         waitForNotes { l -> l.any { it.title == "Tatry" && it.reminder.endsWith("T09:00 yearly") && !it.reminder.startsWith("2030") } }
+    }
+
+    @Test fun `kilka etykiet`() {
+        repo.save(Note(title = "Lista", content = "x", label = "Dom"))
+        repo.save(Note(title = "Raport", content = "y", label = "Praca", extra = listOf("Pilne")))
+        waitForNotes { it.size == 2 }
+        fun labels(t: String) = repo.notes.value!!.single { it.title == t }.labels
+        // Okno z polem tekstowym nie kończy automatycznego waitForIdle, jak w teście zaznaczania.
+        fun dialog(open: () -> Unit, inside: () -> Unit) {
+            ui.mainClock.autoAdvance = false
+            open()
+            pump()
+            inside()
+            pump()
+            ui.onNodeWithText("Zapisz").performClick()
+            pump()
+            ui.mainClock.autoAdvance = true
+        }
+        fun row(l: String) = ui.onNode(isToggleable() and hasText(l))
+
+        ui.onNodeWithText("Lista").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+        dialog({ ui.onNodeWithText("Dodaj etykietę").performClick() }) {
+            row("Dom").assertIsOn()
+            row("Pilne").performClick()
+            pump()
+            ui.onNodeWithText("Nowa etykieta").performTextInput("Zakupy")
+            pump()
+            shot("etykiety", (row("Pilne").fetchSemanticsNode().root as ViewRootForTest).view.rootView, wait = false)
+        }
+        shot("edytor-etykiety")
+        ui.onNodeWithContentDescription("Wstecz").performClick()
+        waitForNotes { labels("Lista") == listOf("Dom", "Pilne", "Zakupy") }
+
+        ui.onNodeWithText("Lista").performTouchInput { longClick() }
+        ui.onNodeWithText("Raport").performClick()
+        dialog({ ui.onNodeWithContentDescription("Etykiety").performClick() }) {
+            row("Pilne").assertIsOn()
+            row("Dom").assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Indeterminate))
+            row("Pilne").performClick()
+            pump()
+        }
+        waitForNotes { labels("Lista") == listOf("Dom", "Zakupy") && labels("Raport") == listOf("Praca") }
+        ui.onNodeWithText("Cofnij").performClick()
+        waitForNotes { labels("Lista") == listOf("Dom", "Pilne", "Zakupy") && labels("Raport") == listOf("Praca", "Pilne") }
+
+        shot("karty-etykiety")
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNode(hasText("Zakupy") and hasClickAction() and isSelectable()).performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("Lista").assertIsDisplayed()
+        ui.onNodeWithText("Raport").assertDoesNotExist()
     }
 
     @Test @Config(qualifiers = "+night") fun `ciemny motyw`() {

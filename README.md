@@ -11,7 +11,7 @@ Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Next
 
 ## Funkcje
 
-- **Notatki i listy zadań** z kolorami, wzorami tła, etykietami, przypinaniem, archiwum i wyszukiwaniem
+- **Notatki i listy zadań** z kolorami, wzorami tła, kilkoma etykietami naraz, przypinaniem, archiwum i wyszukiwaniem
 - **Wygodne listy zadań**: przeciąganie pozycji razem z podpunktami, odhaczone na dole, usuwanie odhaczonych jednym ruchem
 - **Zaznaczanie wielu notatek** przytrzymaniem karty i **sortowanie** według daty edycji lub tytułu
 - **Formatowanie Markdown na żywo**: znaczniki widać tylko w linii, którą piszesz
@@ -45,7 +45,8 @@ Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest 
 
 | W Karteczkach | W Nextcloud |
 |---|---|
-| etykieta (jedna na notatkę) | podfolder / kategoria |
+| pierwsza etykieta | podfolder / kategoria |
+| kolejne etykiety | komentarz `<!-- labels:Praca\|Pilne -->` na końcu pliku |
 | przypięcie | ulubiona |
 | archiwum | folder `Archiwum/` |
 | kolor lub wzór tła | komentarz `<!-- color:red -->` na końcu pliku |
@@ -54,6 +55,7 @@ Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest 
 | lista zadań | `- [ ]` / `- [x]` |
 | usunięcie | kosz Nextcloud |
 
+- **Etykiety:** dodanie kolejnej nie przenosi pliku. Gdy usuniesz pierwszą, plik trafia do folderu następnej. Karteczki 1.7 i starsze pokazują komentarz z kolejnymi etykietami jako tekst.
 - **Konflikty:** gdy ta sama notatka zmieni się w dwóch miejscach naraz, zostają obie wersje, a lokalna dostaje dopisek „(konflikt)”.
 - **Zdjęcia** są zmniejszane do 2048 px i tracą dane EXIF, także położenie. Usunięcie zdjęcia z notatki nie kasuje pliku w Nextcloud; znika on razem z notatką.
 

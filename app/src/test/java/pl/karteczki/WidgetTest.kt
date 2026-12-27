@@ -49,7 +49,7 @@ class WidgetTest {
     }
 
     private val notes = listOf(
-        Note("a", "Zakupy", "- [x] mleko\n- [ ] chleb\n- [ ] kawa **ziarnista**", "yellow", "Dom"),
+        Note("a", "Zakupy", "- [x] mleko\n- [ ] chleb\n- [ ] kawa **ziarnista**", "yellow", "Dom", extra = listOf("Pilne")),
         Note("b", "Wyjazd w góry", "## Plan\n- nocleg\n- *mapa*", "travel", "Podróże", favorite = true, reminder = "2030-06-10T09:00 yearly"),
         Note("c", content = "Hasło do sieci gości jest na lodówce"),
         Note("d", "Stare", "x", archived = true),
@@ -57,10 +57,11 @@ class WidgetTest {
 
     @Test fun `widzet z kartami`() {
         val all = render("widget-notatki", 340, 300) { NotesContent(notes, "") }
-        assertTrue("$all", all.containsAll(listOf("Notatki", "Zakupy", "chleb", "kawa ziarnista", "Zrobione: 1", "Wyjazd w góry", "# Dom")))
+        assertTrue("$all", all.containsAll(listOf("Notatki", "Zakupy", "chleb", "kawa ziarnista", "Zrobione: 1", "Wyjazd w góry", "# Dom  # Pilne")))
         assertTrue("$all", "Stare" !in all && all.indexOf("Wyjazd w góry") < all.indexOf("Zakupy"))
         val label = render("widget-etykieta", 180, 200) { NotesContent(notes, "label:Dom") }
         assertTrue("$label", "Dom" in label && "Zakupy" in label && "Wyjazd w góry" !in label)
+        assertTrue("Zakupy" in render("widget-pilne", 180, 200) { NotesContent(notes, "label:Pilne") })
         assertTrue("Brak notatek" in render("widget-pusty", 180, 200) { NotesContent(emptyList(), "pinned") })
     }
 

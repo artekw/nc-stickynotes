@@ -9,6 +9,7 @@ data class Note(
     val title: String = "",
     val content: String = "",
     val color: String = "",
+    /** Folder (kategoria) w Nextcloud, czyli pierwsza z etykiet; zmieniać przez [withLabels]. */
     val label: String = "",
     val archived: Boolean = false,
     val favorite: Boolean = false,
@@ -21,27 +22,47 @@ data class Note(
     val deleted: Boolean = false,
     /** Patrz [Reminder]; puste = brak. */
     val reminder: String = "",
-)
+    /** Etykiety poza [label]; plik leży tylko w jednym folderze, więc te są w komentarzu. */
+    val extra: List<String> = emptyList(),
+) {
+    val labels get() = (listOf(label) + extra).filter { it.isNotEmpty() }.distinct()
+
+    /** Folder zostaje, dopóki jego etykieta zostaje: samo dodanie etykiety nie przenosi pliku. */
+    fun withLabels(new: Collection<String>): Note {
+        val folder = label.takeIf { it in new } ?: new.firstOrNull().orEmpty()
+        return copy(label = folder, extra = (new - folder).map(::cleanLabel).filter { it.isNotEmpty() && it != folder }.distinct())
+    }
+}
+
+fun List<Note>.labels() = flatMap { it.labels }.distinct().sorted()
+
+/** Bez znaków, które rozbiłyby komentarz z etykietami. */
+fun cleanLabel(s: String) = s.replace(Regex("""[|<>\\\s]+"""), " ").trim(' ', '/')
+
+fun joinLabels(l: List<String>) = l.joinToString("|")
+fun splitLabels(s: String) = s.split("|").filter { it.isNotEmpty() }
 
 fun now() = System.currentTimeMillis() / 1000
 
 // CursorWindow ma 2 MB na wiersz, większa notatka wywalałaby odczyt całej bazy.
 const val MAX_CONTENT = 500_000
 
-// API Notes nie zna archiwum, koloru ani przypomnień: archiwum to folder (kategoria), reszta to komentarze na końcu pliku.
+// API Notes nie zna archiwum, koloru, przypomnień ani kilku etykiet: archiwum to folder (kategoria), reszta to komentarze na końcu pliku.
 private const val ARCHIVE = "Archiwum"
 private const val COLOR = """\\?<!-- color:(\w+) -->"""
 private const val REMINDER = """\\?<!-- reminder:(\d{4}-\d\d-\d\dT\d\d:\d\d(?: [a-z]+)?) -->"""
-private val META = Regex("""(?:\n\n)?(?:(?:$COLOR|$REMINDER)\s*)+$""")
+private const val LABELS = """\\?<!-- labels:([^<>\n]+) -->"""
+private val META = Regex("""(?:\n\n)?(?:(?:$COLOR|$REMINDER|$LABELS)\s*)+$""")
 
 fun Note.sameAs(o: Note) = title == o.title && content == o.content && color == o.color &&
-    label == o.label && archived == o.archived && favorite == o.favorite && reminder == o.reminder
+    label == o.label && archived == o.archived && favorite == o.favorite && reminder == o.reminder && extra == o.extra
 
 fun Note.toJson(): JSONObject = JSONObject().put("favorite", favorite).also {
     if (readonly) return@also // serwer przyjmuje tu tylko "favorite"
     it.put("title", title.ifBlank { deriveTitle(content) })
-    // Kolor na końcu, bo tylko tam szuka go wersja 1.1.
+    // Kolor na końcu, bo tylko tam szuka go wersja 1.1; etykiety na początku, żeby 1.7 nadal widziała resztę.
     val meta = listOfNotNull(
+        "<!-- labels:${joinLabels(extra)} -->".takeIf { extra.isNotEmpty() },
         "<!-- reminder:$reminder -->".takeIf { reminder.isNotEmpty() }, "<!-- color:$color -->".takeIf { color.isNotEmpty() },
     )
     it.put("content", if (meta.isEmpty()) content else "$content\n\n${meta.joinToString("\n")}")
@@ -56,6 +77,7 @@ fun noteFromJson(o: JSONObject): Note {
     val tooBig = content.length > MAX_CONTENT
     val category = o.optString("category")
     val archived = category == ARCHIVE || category.startsWith("$ARCHIVE/")
+    val label = if (archived) category.removePrefix(ARCHIVE).removePrefix("/") else category
     val title = o.optString("title")
     // Tytuł wzięty z pierwszej linii (także "Lista (2)" przy duplikacie nazwy pliku) nie jest osobnym tytułem.
     val derived = deriveTitle(content).let { title == it || title.replace(Regex(""" \(\d+\)$"""), "") == it }
@@ -64,7 +86,9 @@ fun noteFromJson(o: JSONObject): Note {
         content = if (tooBig) content.take(MAX_CONTENT) + "\n\n[Notatka za duża — całość w Nextcloud]" else content,
         color = meta?.let { Regex(COLOR).find(it.value) }?.groupValues?.get(1).orEmpty(),
         reminder = meta?.let { Regex(REMINDER).find(it.value) }?.groupValues?.get(1).orEmpty(),
-        label = if (archived) category.removePrefix(ARCHIVE).removePrefix("/") else category,
+        label = label,
+        // Edytor w Nextcloud dopisuje "\" przed znakami takimi jak "_".
+        extra = meta?.let { Regex(LABELS).find(it.value) }?.groupValues?.get(1).orEmpty().replace("\\", "").let(::splitLabels).distinct() - label,
         archived = archived,
         favorite = o.optBoolean("favorite"),
         modified = o.optLong("modified"),
