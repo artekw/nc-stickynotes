@@ -205,7 +205,8 @@ private fun WidgetCard(note: Note, open: Intent) {
     val lines = widgetLines(note)
     val done = lines.count { it.checked == true }
     Column(GlanceModifier.fillMaxWidth().cornerRadius(16.dp).background(day({ bg }, note.color)).padding(12.dp, 10.dp).clickable(actionStartActivity(open))) {
-        if (note.title.isNotEmpty()) Text(note.title, style = style(INK, weight = FontWeight.Bold), maxLines = 2)
+        val title = note.cardTitle()
+        if (title.isNotEmpty()) Text(title, style = style(INK, weight = FontWeight.Bold), maxLines = 2)
         for (l in lines.filter { it.checked != true }.take(6)) Row(GlanceModifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             if (l.checked != null) {
                 Icon(R.drawable.ic_square, muted, 14.dp)

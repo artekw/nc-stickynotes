@@ -16,6 +16,7 @@ Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Next
 - **Zdjęcia** z aparatu, galerii i przez „Udostępnij”
 - **Przypomnienia** jednorazowe, codzienne, tygodniowe, miesięczne i roczne
 - **Widżety**: „Notatki” (wszystkie, przypięte albo jedna etykieta) i „Notatka”, w której odhaczasz listę na ekranie głównym
+- **Import z Joplin** z pliku JEX, razem ze zdjęciami
 - **Praca offline**: zmiany wysyłają się, gdy wróci sieć
 - **Jasny i ciemny motyw**, zgodnie z ustawieniem telefonu
 
@@ -52,6 +53,21 @@ Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest 
 
 - **Konflikty:** gdy ta sama notatka zmieni się w dwóch miejscach naraz, zostają obie wersje, a lokalna dostaje dopisek „(konflikt)”.
 - **Zdjęcia** są zmniejszane do 2048 px i tracą dane EXIF, także położenie. Usunięcie zdjęcia z notatki nie kasuje pliku w Nextcloud; znika on razem z notatką.
+
+## Import z Joplin
+
+Wyeksportuj notatki z Joplina do pliku JEX, a potem wybierz w menu Karteczek **Importuj z Joplin**.
+
+| W Joplinie | W Karteczkach |
+|---|---|
+| notatnik (także zagnieżdżony) | etykieta, np. `Dom/Kuchnia` |
+| tagi | `#tag` na końcu notatki |
+| zadanie | pole wyboru z tytułem zadania |
+| termin zadania | przypomnienie |
+| obrazy | zdjęcia (do 2048 px, JPEG) |
+| inne załączniki | sama nazwa w tekście |
+
+Ponowny import na tym samym telefonie pomija notatki, które już są. Notatki zaszyfrowane i zablokowane są pomijane.
 
 ## Budowanie
 

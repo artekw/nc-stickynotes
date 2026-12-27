@@ -49,7 +49,13 @@ class Images(private val context: Context) {
     /** Zmniejsza i zapisuje jako JPEG; przy okazji znika EXIF, czyli też położenie GPS. */
     fun import(uri: Uri): String {
         if (uri.scheme != "content") throw IOException("Niedozwolony adres") // file:// mógłby wskazać nasze prywatne pliki
-        val source = decode(ImageDecoder.createSource(context.contentResolver, uri), 2048)
+        return import(ImageDecoder.createSource(context.contentResolver, uri))
+    }
+
+    fun import(file: File) = import(ImageDecoder.createSource(file))
+
+    private fun import(from: ImageDecoder.Source): String {
+        val source = decode(from, 2048)
         val flat = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         Canvas(flat).apply { drawColor(Color.WHITE) }.drawBitmap(source, 0f, 0f, null)
         return newLocal().also { path -> file(path).outputStream().use { flat.compress(Bitmap.CompressFormat.JPEG, 85, it) } }

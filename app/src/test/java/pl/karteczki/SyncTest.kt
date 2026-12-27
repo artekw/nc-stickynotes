@@ -17,6 +17,8 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.URL
@@ -27,6 +29,7 @@ import java.util.Base64
  * (UWAGA: usuwa z niego wszystkie notatki).
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class)
 class SyncTest(private val real: Boolean) {
     companion object {
@@ -184,6 +187,24 @@ class SyncTest(private val real: Boolean) {
         assertEquals(path, images(remote().single().getString("content")).single())
         val downloaded = Api(account).download(remote().single().getLong("id"), path)
         assertTrue(bytes.contentEquals(downloaded))
+    }
+
+    @Test fun `eksport z prawdziwego Joplina trafia na serwer`() {
+        fun load() = runBlocking {
+            repo.importJoplin(File.createTempFile("res", ""), {}) { SyncTest::class.java.getResourceAsStream("/joplin.jex")!! }
+        }
+        assertEquals("Zaimportowane notatki: 3\nZdjęcia: 1\nZałączniki inne niż zdjęcia, których Karteczki nie obsługują: 1. W tekście zostały ich nazwy.", load().toString())
+        sync()
+        val cake = remote().single { it.getString("title") == "Szarlotka" }
+        val path = images(cake.getString("content")).single()
+        assertTrue(path, !isLocal(path) && Api(account).download(cake.getLong("id"), path).isNotEmpty())
+        assertEquals("dok.txt (załącznik został w Joplinie)![foto.png]($path)Mąka: 1 kg\n\n- [x] jabłka\n- [ ] cynamon\n\n#ciasta", cake.getString("content"))
+        assertEquals("Dom/Kuchnia", cake.getString("category"))
+        assertEquals(setOf("Szarlotka", "Kup mleko", "Oddaj książkę"), remote().map { it.getString("title") }.toSet())
+        assertTrue(local().all { it.dirty == 0 } && local().any { it.content == "- [ ] Kup mleko" && it.reminder.startsWith("2031-01-0") })
+        assertTrue(load().toString().startsWith("Zaimportowane notatki: 0\nPominięte, bo już były zaimportowane: 3"))
+        sync()
+        assertEquals(3, remote().size)
     }
 
     @Test fun `cofniete usuniecie i konflikt zachowuja zdjecia`() {

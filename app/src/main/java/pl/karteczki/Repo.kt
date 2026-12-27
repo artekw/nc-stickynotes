@@ -20,7 +20,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.EOFException
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
+
+class Import(val running: Boolean, val text: String)
 
 /** Lokalna baza jest źródłem prawdy dla UI; sync() uzgadnia ją z Nextcloud. */
 class Repo(
@@ -143,6 +148,37 @@ class Repo(
         val content = lines.map { if (it === line) it.copy(checked = it.checked != true) else it }.toContent()
         exec("UPDATE notes SET content=?,modified=?,dirty=dirty+1 WHERE id=?", content, now(), id)
     }.join()
+
+    suspend fun ids(): Set<String> = withContext(db) {
+        writableDatabase.rawQuery("SELECT id FROM notes", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(0) else null }.toSet() }
+    }
+
+    /** Nowe notatki z importu: wszystkie albo żadna. */
+    suspend fun addAll(new: List<Note>) = withContext(db) {
+        writableDatabase.transaction { for (n in new) insert(n.copy(dirty = 1)) }
+        reload()
+        if (account.value != null) onEdit()
+    }
+
+    /** Trwa niezależnie od ekranu; tekst postępu albo wynik, null = nic do pokazania. */
+    val importing = MutableStateFlow<Import?>(null)
+
+    fun startImport(temp: File, open: () -> InputStream) {
+        if (importing.value?.running == true) return
+        importing.value = Import(true, "Czytam notatki…")
+        CoroutineScope(Dispatchers.IO).launch {
+            val text = try {
+                importJoplin(temp, { importing.value = Import(true, it) }, open).toString()
+            } catch (_: EOFException) {
+                "Plik jest niekompletny. Wyeksportuj go z Joplina jeszcze raz."
+            } catch (e: IOException) {
+                "Import się nie udał: ${e.message}"
+            } catch (_: SecurityException) {
+                "Brak dostępu do pliku. Wybierz go jeszcze raz."
+            }
+            importing.value = Import(false, text)
+        }
+    }
 
     fun delete(id: String) = edit { exec("UPDATE notes SET deleted=1 WHERE id=?", id) }
 

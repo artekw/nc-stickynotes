@@ -79,6 +79,11 @@ fun deriveTitle(content: String): String =
             .replace(Regex("""[*|/\\:"<>?`]"""), "").trim().trimStart('.').take(100).trim()
     }.firstOrNull { it.isNotEmpty() } ?: "Notatka"
 
+/** Karty chowają odhaczone pozycje, więc notatka zaczynająca się od takiej potrzebuje nagłówka. */
+fun Note.cardTitle() = title.ifEmpty {
+    if (content.lineSequence().firstOrNull { it.isNotBlank() }?.let { Line.parse(it).checked } == true) deriveTitle(content) else ""
+}
+
 /** Jedna linia notatki; checked == null to zwykły tekst, inaczej pozycja listy "- [ ] ". */
 data class Line(val text: String, val checked: Boolean? = null, val prefix: String = "- ", val key: Long = next++) {
     val raw get() = if (checked == null) text else "$prefix[${if (checked) "x" else " "}] $text"

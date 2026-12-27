@@ -41,11 +41,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
 import java.util.UUID
 
@@ -107,6 +111,7 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     var archive by rememberSaveable { mutableStateOf(false) }
     var label by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    var importDialog by rememberSaveable { mutableStateOf(false) }
     var accountDialog by rememberSaveable { mutableStateOf(false) }
 
     fun show(inArchive: Boolean, ofLabel: String?) {
@@ -134,6 +139,10 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                 HorizontalDivider(Modifier.padding(16.dp, 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 DrawerItem(account?.let { "${it.user}\n${it.server.removePrefix("https://")}" } ?: "Połącz z Nextcloud", R.drawable.ic_cloud, false) {
                     accountDialog = true
+                    scope.launch { drawer.close() }
+                }
+                DrawerItem("Importuj z Joplin", R.drawable.ic_import, false) {
+                    importDialog = true
                     scope.launch { drawer.close() }
                 }
             }
@@ -173,6 +182,40 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
         }
     }
     if (accountDialog) AccountDialog(repo, account) { accountDialog = false }
+    ImportDialog(repo, importDialog) { importDialog = false }
+}
+
+@Composable
+private fun ImportDialog(repo: Repo, asked: Boolean, close: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val state by repo.importing.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) repo.startImport(File(context.cacheDir, "joplin")) {
+            context.contentResolver.openInputStream(uri) ?: throw IOException("Nie można otworzyć pliku")
+        }
+    }
+    val s = state
+    fun dismiss() {
+        if (s?.running == true) return
+        repo.importing.value = null
+        close()
+    }
+    if (s != null) AlertDialog(
+        ::dismiss, { if (!s.running) TextButton(::dismiss) { Text("OK") } }, title = { Text("Import z Joplin") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(s.text)
+                if (s.running) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+    ) else if (asked) AlertDialog(
+        ::dismiss, { TextButton({ close(); picker.launch(arrayOf("*/*")) }) { Text("Wybierz plik") } }, // .jex nie ma własnego typu MIME
+        title = { Text("Import z Joplin") }, dismissButton = { TextButton(::dismiss) { Text("Anuluj") } },
+        text = {
+            Text("W Joplinie wyeksportuj notatki do pliku JEX:\n\n• telefon: Konfiguracja → Import i eksport\n• komputer: Plik → Eksportuj wszystko → JEX\n\n" +
+                "Notatniki staną się etykietami, a tagi dopiszą się na końcu notatek. W Joplinie nic się nie zmieni.")
+        },
+    )
 }
 
 @Composable
@@ -263,8 +306,9 @@ private fun Card(repo: Repo, note: Note, open: (String) -> Unit) {
         Column(Modifier.noteBackground(t, 48.dp)) {
             if (cover != null) Picture(repo, note.remoteId, cover, 800, Modifier.fillMaxWidth().height(140.dp), t)
             Column(Modifier.padding(14.dp), Arrangement.spacedBy(6.dp)) {
-                if (note.title.isNotEmpty()) {
-                    Text(note.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val title = remember(note) { note.cardTitle() }
+                if (title.isNotEmpty()) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 CardBody(note.content, t)
                 if (note.label.isNotEmpty()) LabelChip(note.label, t, Modifier.padding(top = 4.dp))

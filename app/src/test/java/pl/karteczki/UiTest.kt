@@ -110,6 +110,21 @@ class UiTest {
         waitForNotes { l -> l.singleOrNull()?.let { it.content == "- [ ] jajka" && it.label == "Dom" } == true }
     }
 
+    @Test fun `import z Joplina`() {
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithText("Importuj z Joplin").performScrollTo().performClick()
+        shot("import", (ui.onNodeWithText("Wybierz plik").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
+        ui.onNodeWithText("Anuluj").performClick()
+        repo.startImport(File.createTempFile("res", "")) { UiTest::class.java.getResourceAsStream("/joplin.jex")!! }
+        ui.waitUntil(5000) { repo.importing.value?.running == false }
+        ui.onNodeWithText("Zaimportowane notatki: 3", substring = true).assertIsDisplayed()
+        shot("import-wynik", (ui.onNodeWithText("OK").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
+        ui.onNodeWithText("OK").performClick()
+        ui.onNodeWithText("Szarlotka").assertIsDisplayed()
+        ui.onNodeWithText("Oddaj książkę").assertIsDisplayed()
+        shot("po-imporcie")
+    }
+
     @Test fun ekrany() {
         listOf(
             Note(title = "Zakupy", content = "- [x] mleko\n- [ ] chleb\n- [ ] kawa **ziarnista**", color = "yellow", favorite = true, label = "Dom"),
