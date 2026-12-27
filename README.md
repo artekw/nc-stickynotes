@@ -75,4 +75,4 @@ Działają bez emulatora, na atrapie API. Aby scenariusze synchronizacji przesz�
 
 ## Licencja
 
-[MIT](LICENSE). Wygląd jest wzorowany na [Anchor](https://github.com/zhfahim/anchor), kod jest własny. Czcionki DM Sans i Playfair Display (OFL) oraz ikony Lucide (ISC) mają licencje w `app/src/main/assets/licenses`.
+[MIT](LICENSE). Czcionki DM Sans i Playfair Display (OFL) oraz ikony Lucide (ISC) mają licencje w `app/src/main/assets/licenses`.
