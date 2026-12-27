@@ -65,7 +65,7 @@ fun markdown(text: String, markers: Boolean, accent: Color, dim: Color): Annotat
             else -> {
                 val (mark, rest) = block.destructured
                 when (mark.trim().first()) {
-                    '#' -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 1.2.em)) { marker(mark); inline(rest) }
+                    '#' -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = (1.55 - 0.15 * mark.trim().length.coerceAtMost(3)).em)) { marker(mark); inline(rest) }
                     '>' -> withStyle(SpanStyle(dim, fontStyle = FontStyle.Italic)) { marker(mark); inline(rest) }
                     else -> {
                         if (markers) marker(mark) else append(mark.takeWhile { it == ' ' } + "• ")

@@ -9,11 +9,13 @@ Każda notatka to plik Markdown (`.md`) w folderze Notes, więc można ją edyto
 | etykieta (jedna na notatkę) | podfolder / kategoria |
 | przypięcie | ulubiona |
 | archiwum | folder `Archiwum/` |
-| kolor | komentarz `<!-- color:red -->` na końcu pliku |
+| kolor lub wzór tła | komentarz `<!-- color:red -->` na końcu pliku |
 | lista zadań | `- [ ]` / `- [x]` |
 | usunięcie | kosz Nextcloud |
 
 Gdy ta sama notatka zmieni się w dwóch miejscach naraz, zostają obie wersje, a lokalna dostaje dopisek „(konflikt)”.
+
+Wygląd wzorowany na [Anchor](https://github.com/zhfahim/anchor) (kod własny). Czcionki DM Sans i Playfair Display (OFL), ikony Lucide (ISC); licencje w `app/src/main/assets/licenses`.
 
 ## Budowanie
 
