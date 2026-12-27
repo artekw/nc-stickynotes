@@ -1,0 +1,247 @@
+package pl.karteczki
+
+import android.app.Application
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.URL
+import java.util.Base64
+
+/**
+ * Te same scenariusze na atrapie API i — gdy ustawisz NC_URL, NC_USER, NC_PASSWORD — na prawdziwym Nextcloud
+ * (UWAGA: usuwa z niego wszystkie notatki).
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(application = Application::class)
+class SyncTest(private val real: Boolean) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "nextcloud={0}")
+        fun servers() = listOf(arrayOf(false), arrayOf(true))
+    }
+
+    private val fake = FakeNotes()
+    private lateinit var account: Account
+    private lateinit var repo: Repo
+
+    @Before fun setUp() {
+        if (real) assumeTrue(System.getenv("NC_URL") != null)
+        account = if (real) Account(System.getenv("NC_URL")!!, System.getenv("NC_USER")!!, System.getenv("NC_PASSWORD")!!)
+        else Account(fake.url, "u", "p")
+        for (o in remote()) call("DELETE", "/${o.getLong("id")}")
+        repo = Repo(RuntimeEnvironment.getApplication())
+        repo.setAccount(account)
+    }
+
+    @After fun tearDown() {
+        repo.close()
+        fake.http.stop(0)
+    }
+
+    // "Inny klient" rozmawiający z serwerem z pominięciem Repo
+    private fun call(method: String, path: String, body: JSONObject? = null): String {
+        val c = URL("${account.server}/index.php/apps/notes/api/v1/notes$path").openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.setRequestProperty("Authorization", "Basic " + Base64.getEncoder().encodeToString("${account.user}:${account.password}".toByteArray()))
+        c.setRequestProperty("Content-Type", "application/json")
+        if (body != null) {
+            c.doOutput = true
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+        }
+        return c.inputStream.use { it.readBytes().decodeToString() }
+    }
+
+    private fun remote() = JSONArray(call("GET", "")).let { a -> List(a.length()) { a.getJSONObject(it) } }
+    private fun remoteCreate(content: String) =
+        JSONObject(call("POST", "", JSONObject().put("title", content).put("content", content))).getLong("id")
+    private fun remoteEdit(id: Long, content: String) = call("PUT", "/$id", JSONObject().put("content", content))
+
+    private fun sync() = runBlocking { assertTrue(repo.error.value, repo.sync()) }
+    private fun local() = runBlocking { repo.open("-"); repo.notes.first { it != null }!! }
+    private fun save(n: Note) = n.also { repo.save(it) }
+
+    @Test fun `nowa, edytowana i usunieta notatka trafia na serwer`() {
+        val n = save(Note(title = "Zakupy: ąę/x?", content = "- [ ] mleko", color = "red", label = "Dom", favorite = true))
+        sync()
+        val r = remote().single()
+        assertEquals("- [ ] mleko\n\n<!-- color:red -->", r.getString("content"))
+        assertEquals("Dom", r.getString("category"))
+        assertEquals(true, r.getBoolean("favorite"))
+        assertEquals(0, local().single().dirty)
+
+        save(local().single().copy(content = "- [x] mleko", archived = true))
+        sync()
+        assertEquals("Archiwum/Dom", remote().single().getString("category"))
+        assertEquals(true, local().single().archived)
+
+        repo.delete(n.id)
+        sync()
+        assertEquals(0, remote().size)
+        save(n) // "Cofnij" po synchronizacji
+        sync()
+        assertEquals(1, remote().size)
+    }
+
+    @Test fun `zmiany z serwera sa pobierane, takze usuniecia`() {
+        val id = remoteCreate("jeden")
+        sync()
+        assertEquals("jeden", local().single().content)
+        remoteEdit(id, "dwa")
+        sync()
+        assertEquals("dwa", local().single().content)
+        sync() // pruneBefore: brak zmian nie może nic usunąć
+        assertEquals("dwa", local().single().content)
+        call("DELETE", "/$id")
+        sync()
+        assertEquals(0, local().size)
+    }
+
+    @Test fun `konflikt zachowuje obie wersje`() {
+        val id = remoteCreate("baza")
+        sync()
+        save(local().single().copy(content = "telefon"))
+        remoteEdit(id, "komputer")
+        sync()
+        assertEquals(setOf("telefon", "komputer"), local().map { it.content }.toSet())
+        assertEquals(setOf("telefon", "komputer"), remote().map { it.getString("content") }.toSet())
+        assertTrue(local().all { it.dirty == 0 })
+    }
+
+    @Test fun `edycja wygrywa z usunieciem na serwerze`() {
+        val id = remoteCreate("baza")
+        sync()
+        save(local().single().copy(content = "ważne"))
+        call("DELETE", "/$id")
+        sync()
+        assertEquals("ważne", remote().single().getString("content"))
+        assertEquals(1, local().size)
+    }
+
+    @Test fun `otwarta notatka nie jest podmieniana, a po zamknieciu dostaje zmiane`() {
+        val id = remoteCreate("baza")
+        sync()
+        val local = local().single()
+        runBlocking { repo.open(local.id) }
+        remoteEdit(id, "z serwera")
+        sync()
+        assertEquals("baza", repo.notes.value!!.single().content)
+        repo.close(local.id)
+        sync()
+        assertEquals("z serwera", local().single().content)
+    }
+
+    @Test fun `utracona odpowiedz serwera nie dubluje notatki`() {
+        val n = save(Note(content = "raz"))
+        local()
+        Api(account).create(n) // dotarło, ale Repo nic o tym nie wie
+        sync()
+        assertEquals(1, remote().size)
+        assertEquals(1, local().size)
+    }
+
+    @Test fun `duzo notatek i dwie o tym samym tytule`() {
+        repeat(30) { save(Note(content = "n$it")) }
+        save(Note(content = "ta sama\n1"))
+        save(Note(content = "ta sama\n2"))
+        sync()
+        assertEquals(32, remote().size)
+        assertTrue(local().all { it.title.isEmpty() && it.dirty == 0 })
+    }
+
+    @Test fun `awaria API niczego nie kasuje`() {
+        assumeTrue(!real)
+        remoteCreate("a")
+        sync()
+        save(local().single().copy(content = "b"))
+        for (code in listOf(404, 500, 401, 302, 200)) {
+            fake.broken = code
+            runBlocking { assertEquals(false, repo.sync()) }
+            assertEquals("b", local().single().content)
+        }
+        fake.broken = null
+        sync()
+        assertEquals("b", remote().single().getString("content"))
+        assertNull(repo.error.value)
+    }
+
+    @Test fun `wylogowanie zostawia tylko niewyslane`() {
+        remoteCreate("wysłana")
+        sync()
+        save(Note(content = "lokalna"))
+        if (real) return // nie unieważniaj hasła testowego
+        repo.logout()
+        runBlocking { repo.account.first { it == null } }
+        assertEquals("lokalna", local().single().content)
+    }
+
+    @Test fun `login flow v2`() {
+        assumeTrue(!real)
+        var opened = ""
+        repo.setAccount(Account("http://zly", "", ""))
+        repo.login(fake.url) { opened = it }
+        runBlocking { while (repo.account.value?.user != "ala") { org.robolectric.shadows.ShadowLooper.idleMainLooper(); kotlinx.coroutines.delay(50) } }
+        assertEquals("${fake.url}/flow", opened)
+        assertEquals("tajne", repo.account.value!!.password)
+    }
+}
+
+/** Minimalna atrapa API Notes 1.2. */
+class FakeNotes {
+    val http: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    val url get() = "http://127.0.0.1:${http.address.port}"
+    @Volatile var broken: Int? = null
+    private val notes = sortedMapOf<Long, JSONObject>()
+    private val touched = HashMap<Long, Long>()
+    private var next = 0L
+    private var polls = 0
+
+    init {
+        http.createContext("/") { x ->
+            val body = x.requestBody.readBytes().decodeToString()
+            val id = x.requestURI.path.substringAfterLast("/").toLongOrNull()
+            val (code, text) = broken?.let { it to "<html>" } ?: when {
+                x.requestURI.path == "/index.php/login/v2" ->
+                    200 to """{"poll":{"token":"t","endpoint":"$url/poll"},"login":"$url/flow"}"""
+                x.requestURI.path == "/poll" ->
+                    if (polls++ == 0) 404 to "[]" else 200 to """{"server":"$url","loginName":"ala","appPassword":"tajne"}"""
+                x.requestMethod == "GET" -> {
+                    val since = x.requestURI.query?.substringAfter("pruneBefore=")?.toLong() ?: 0
+                    x.responseHeaders.add("Last-Modified", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+                        .format(java.time.Instant.ofEpochSecond(touched.values.maxOrNull() ?: 0).atZone(java.time.ZoneOffset.UTC)))
+                    200 to JSONArray(notes.map { (k, v) -> if (touched[k]!! < since) JSONObject().put("id", k) else v }).toString()
+                }
+                x.requestMethod == "POST" -> 200 to put(++next, JSONObject(body))
+                id !in notes -> 404 to "{}"
+                x.requestMethod == "DELETE" -> { notes.remove(id); 200 to "[]" }
+                x.requestHeaders.getFirst("If-Match").let { it != null && it != "\"${notes[id]!!["etag"]}\"" } -> 412 to notes[id].toString()
+                else -> 200 to put(id!!, JSONObject(body))
+            }
+            val bytes = text.toByteArray()
+            x.sendResponseHeaders(code, bytes.size.toLong())
+            x.responseBody.use { it.write(bytes) }
+        }
+        http.start()
+    }
+
+    private fun put(id: Long, change: JSONObject): String {
+        val n = notes.getOrPut(id) { JSONObject().put("id", id).put("title", "").put("content", "").put("category", "").put("favorite", false).put("modified", now()) }
+        change.keys().forEach { n.put(it, change[it]) }
+        touched[id] = now()
+        return n.put("etag", java.util.UUID.randomUUID().toString()).toString()
+    }
+}

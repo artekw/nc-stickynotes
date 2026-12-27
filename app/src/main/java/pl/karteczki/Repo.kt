@@ -1,0 +1,325 @@
+package pl.karteczki
+
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.content.edit
+import androidx.core.database.sqlite.transaction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+
+/** Lokalna baza jest źródłem prawdy dla UI; sync() uzgadnia ją z Nextcloud. */
+class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHelper(context, "notes.db", null, 1) {
+    private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+
+    // Jeden wątek bazy: zapisy z edytora wykonują się w kolejności zlecenia.
+    private val db = Dispatchers.IO.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + db)
+    private val syncLock = Mutex()
+    private var openId: String? = null
+
+    val notes = MutableStateFlow<List<Note>?>(null)
+    val account = MutableStateFlow(prefs.getString("server", null)?.let {
+        Account(it, prefs.getString("user", "")!!, prefs.getString("password", "")!!)
+    })
+    val syncing = MutableStateFlow(false)
+    val error = MutableStateFlow<String?>(null)
+    val loggingIn = MutableStateFlow(false)
+    private var loginJob: Job? = null
+
+    init {
+        scope.launch { reload() }
+    }
+
+    override fun onCreate(db: SQLiteDatabase) = db.execSQL(
+        """CREATE TABLE notes(id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, color TEXT NOT NULL,
+        label TEXT NOT NULL, archived INTEGER NOT NULL, favorite INTEGER NOT NULL, modified INTEGER NOT NULL,
+        readonly INTEGER NOT NULL, remote_id INTEGER UNIQUE, etag TEXT NOT NULL, dirty INTEGER NOT NULL, deleted INTEGER NOT NULL)"""
+    )
+
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+
+    // --- SQL (tylko na wątku bazy) ---
+
+    private fun exec(sql: String, vararg args: Any?): Int = writableDatabase.compileStatement(sql).use { s ->
+        args.forEachIndexed { i, a ->
+            when (a) {
+                null -> s.bindNull(i + 1)
+                is String -> s.bindString(i + 1, a)
+                is Boolean -> s.bindLong(i + 1, if (a) 1 else 0)
+                else -> s.bindLong(i + 1, (a as Number).toLong())
+            }
+        }
+        s.executeUpdateDelete()
+    }
+
+    private fun select(where: String, vararg args: String): List<Note> =
+        writableDatabase.rawQuery("SELECT * FROM notes WHERE $where", args).use { c ->
+            generateSequence { if (c.moveToNext()) c.note() else null }.toList()
+        }
+
+    private fun Cursor.note() = Note(
+        getString(0), getString(1), getString(2), getString(3), getString(4), getInt(5) == 1, getInt(6) == 1, getLong(7),
+        getInt(8) == 1, if (isNull(9)) null else getLong(9), getString(10), getInt(11), getInt(12) == 1,
+    )
+
+    private fun insert(n: Note) = exec(
+        "INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)",
+        n.id, n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.readonly, n.remoteId, n.etag, n.dirty,
+    )
+
+    /** Nadpisuje wiersz stanem z serwera, o ile użytkownik nie zmienił go od wersji [dirty]. */
+    private fun overwrite(id: String, s: Note, dirty: Int) = exec(
+        """UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,readonly=?,remote_id=?,etag=?,dirty=0
+        WHERE id=? AND dirty=? AND deleted=0""",
+        s.title, s.content, s.color, s.label, s.archived, s.favorite, s.modified, s.readonly, s.remoteId, s.etag, id, dirty,
+    )
+
+    // ponytail: po każdej zmianie czytamy całą tabelę; przy tysiącach notatek zamienić na zapytania per widok
+    private fun reload() {
+        notes.value = select("deleted=0 ORDER BY modified DESC")
+    }
+
+    // --- operacje UI ---
+
+    private fun edit(block: () -> Unit) {
+        scope.launch {
+            block()
+            reload()
+            if (account.value != null) onEdit()
+        }
+    }
+
+    /** Zapisuje pola użytkownika. Cofa też usunięcie, nawet jeśli zdążyło się zsynchronizować. */
+    fun save(n: Note) = edit {
+        val updated = exec(
+            "UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,dirty=dirty+1,deleted=0 WHERE id=?",
+            n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.id,
+        )
+        if (updated == 0 && (n.title + n.content).isNotBlank()) {
+            insert(n.copy(readonly = false, remoteId = null, etag = "", dirty = 1))
+        }
+    }
+
+    fun delete(id: String) = edit { exec("UPDATE notes SET deleted=1 WHERE id=?", id) }
+
+    /** Dopóki notatka jest otwarta, pobieranie jej nie podmienia; zmiana z serwera wyjdzie jako konflikt, nie nadpisanie. */
+    suspend fun open(id: String): Note? = withContext(db) {
+        openId = id
+        select("id=? AND deleted=0", id).firstOrNull()
+    }
+
+    fun close(id: String) {
+        scope.launch {
+            if (openId == id) openId = null
+            if (exec("DELETE FROM notes WHERE id=? AND remote_id IS NULL AND trim(title||content)=''", id) > 0) reload()
+        }
+    }
+
+    // --- konto ---
+
+    fun login(server: String, openBrowser: (String) -> Unit) {
+        loginJob?.cancel()
+        loggingIn.value = true
+        error.value = null
+        loginJob = CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val flow = LoginFlow(server)
+                withContext(Dispatchers.Main) { openBrowser(flow.loginUrl) }
+                repeat(600) { // token żyje 20 minut
+                    delay(2000)
+                    val a = try { flow.poll() } catch (e: HttpError) { throw e } catch (e: IOException) { null }
+                    if (a != null) {
+                        setAccount(a)
+                        launch { sync() }
+                        return@launch
+                    }
+                }
+                error.value = "Logowanie wygasło — spróbuj ponownie"
+            } catch (e: IOException) {
+                error.value = errorText(e)
+            } catch (e: JSONException) {
+                error.value = errorText(e)
+            } finally {
+                if (loginJob == coroutineContext[Job]) loggingIn.value = false
+            }
+        }
+    }
+
+    fun cancelLogin() {
+        loginJob?.cancel()
+        loggingIn.value = false
+    }
+
+    fun setAccount(a: Account) {
+        prefs.edit(commit = true) {
+            clear()
+            putString("server", a.server).putString("user", a.user).putString("password", a.password)
+        }
+        account.value = a
+    }
+
+    /** Zsynchronizowane notatki znikają z telefonu; niewysłane zostają jako lokalne. */
+    fun logout() {
+        CoroutineScope(Dispatchers.IO).launch {
+            syncLock.withLock {
+                val a = account.value ?: return@launch
+                withContext(db) {
+                    writableDatabase.transaction {
+                        exec("DELETE FROM notes WHERE dirty=0 OR deleted=1")
+                        exec("UPDATE notes SET remote_id=NULL, etag='', readonly=0")
+                    }
+                    reload()
+                }
+                prefs.edit(commit = true) { clear() }
+                account.value = null
+                error.value = null
+                try { Api(a).revokePassword() } catch (_: IOException) { }
+            }
+        }
+    }
+
+    // --- synchronizacja ---
+
+    /** Zwraca true, gdy wszystko się powiodło. Raz zaczęta nie daje się przerwać, żeby nie zgubić odpowiedzi serwera. */
+    suspend fun sync(): Boolean = withContext(NonCancellable + Dispatchers.IO) {
+        syncLock.withLock {
+            val api = Api(account.value ?: return@withLock true)
+            syncing.value = true
+            val problem = try {
+                pull(api) // najpierw: jeśli API nie działa, dalej nie wolno ufać kodom 404
+                push(api)
+            } catch (e: IOException) {
+                e
+            } catch (e: JSONException) {
+                e
+            }
+            withContext(db) { reload() }
+            error.value = problem?.let(::errorText)
+            syncing.value = false
+            problem == null
+        }
+    }
+
+    private suspend fun pull(api: Api) {
+        val (list, lastModified) = api.list(prefs.getLong("since", 0))
+        val complete = withContext(db) { writableDatabase.transaction { merge(list) } }
+        if (complete) prefs.edit { putLong("since", lastModified) }
+    }
+
+    /** Zwraca false, gdy jakąś zmianę pominięto i trzeba ją pobrać ponownie. */
+    private fun merge(list: JSONArray): Boolean {
+        var complete = true
+        val ids = HashSet<Long>()
+        for (i in 0 until list.length()) {
+            val o = list.getJSONObject(i)
+            ids += o.getLong("id")
+            if (!o.has("content")) continue // bez zmian
+            if (o.optBoolean("error")) { // "content" to komunikat błędu, nie notatka
+                complete = false
+                continue
+            }
+            val s = noteFromJson(o)
+            val local = select("remote_id=?", s.remoteId.toString()).firstOrNull()
+            when {
+                local == null -> {
+                    // Wysłana wcześniej, ale odpowiedź serwera nie dotarła: połącz zamiast dublować.
+                    val twin = select("remote_id IS NULL AND modified=? AND content=?", s.modified.toString(), s.content).firstOrNull()
+                    if (twin == null) insert(s) else setRemote(twin.id, s)
+                }
+                local.etag == s.etag || local.dirty > 0 || local.deleted -> Unit // rozstrzygnie push()
+                local.id == openId -> complete = false
+                else -> overwrite(local.id, s, 0)
+            }
+        }
+        for (n in select("remote_id IS NOT NULL")) when {
+            n.remoteId in ids -> Unit
+            n.deleted -> exec("DELETE FROM notes WHERE id=?", n.id)
+            n.dirty > 0 -> setRemote(n.id, null) // usunięta na serwerze, ale edytowana tutaj: edycja wygrywa
+            n.id != openId -> exec("DELETE FROM notes WHERE id=?", n.id)
+        }
+        return complete
+    }
+
+    private fun setRemote(id: String, s: Note?) =
+        exec("UPDATE notes SET remote_id=?, etag=? WHERE id=?", s?.remoteId, s?.etag.orEmpty(), id)
+
+    /** Kłopot z jedną notatką nie blokuje pozostałych; zwraca pierwszy taki błąd. */
+    private suspend fun push(api: Api): Exception? {
+        var first: Exception? = null
+        for (n in withContext(db) { select("dirty>0 OR deleted=1") }) {
+            try {
+                if (n.deleted) pushDelete(api, n) else pushEdit(api, n)
+            } catch (e: HttpError) {
+                if (e.code == 401) throw e
+                first = first ?: e
+            }
+        }
+        return first
+    }
+
+    private suspend fun pushDelete(api: Api, n: Note) {
+        try {
+            if (n.remoteId != null) api.delete(n.remoteId)
+        } catch (e: HttpError) {
+            if (e.code == 403) withContext(db) { exec("UPDATE notes SET deleted=0 WHERE id=?", n.id) }
+            if (e.code != 404) throw e
+        }
+        withContext(db) { exec("DELETE FROM notes WHERE id=? AND deleted=1", n.id) }
+    }
+
+    private suspend fun pushEdit(api: Api, n: Note) {
+        try {
+            val s = if (n.remoteId == null) api.create(n) else api.update(n)
+            // Zmieniona w trakcie wysyłania: zapamiętaj tylko etag, reszta pójdzie następnym razem.
+            withContext(db) { if (overwrite(n.id, s, n.dirty) == 0) setRemote(n.id, s) }
+        } catch (e: HttpError) {
+            if (n.remoteId == null) throw e
+            when (e.code) {
+                404 -> withContext(db) { setRemote(n.id, null) }
+                412 -> {
+                    val s = noteFromJson(JSONObject(e.body))
+                    val same = withContext(db) {
+                        if (s.sameAs(n)) {
+                            overwrite(n.id, s, n.dirty)
+                            true
+                        } else {
+                            writableDatabase.transaction {
+                                detach(n)
+                                insert(s)
+                            }
+                            false
+                        }
+                    }
+                    if (same) return
+                }
+                403 -> { // ktoś odebrał prawo zapisu: nasza wersja zostaje kopią, oryginał pobierze następny pull
+                    withContext(db) { detach(n) }
+                    prefs.edit { remove("since") }
+                }
+                else -> throw e
+            }
+            withContext(db) { select("id=? AND deleted=0", n.id).firstOrNull() }?.let { pushEdit(api, it) }
+        }
+    }
+
+    // ponytail: konflikt = dwie notatki, bez scalania treści; dodać diff3, jeśli konflikty okażą się częste
+    private fun detach(n: Note) = exec(
+        "UPDATE notes SET remote_id=NULL, etag='', readonly=0, title=?, dirty=dirty+1 WHERE id=?",
+        n.title.ifBlank { deriveTitle(n.content) } + " (konflikt)", n.id,
+    )
+}
