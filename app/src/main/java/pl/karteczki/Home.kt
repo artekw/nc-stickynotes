@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -144,6 +145,15 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                 DrawerItem("Importuj z Joplin", R.drawable.ic_import, false) {
                     importDialog = true
                     scope.launch { drawer.close() }
+                }
+                SectionTitle("Motyw", null, Modifier.padding(16.dp, 20.dp, 0.dp, 4.dp))
+                val activity = LocalActivity.current
+                val theme = prefs.getString("theme", "")
+                FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                    for ((id, name) in THEMES) FilterChip(theme == id, {
+                        prefs.edit { putString("theme", id) }
+                        activity?.recreate()
+                    }, { Text(name) }, shape = CircleShape)
                 }
             }
         }

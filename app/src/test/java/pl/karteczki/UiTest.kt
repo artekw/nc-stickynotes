@@ -1,6 +1,7 @@
 package pl.karteczki
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -18,7 +19,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.core.view.WindowCompat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,6 +111,28 @@ class UiTest {
         ui.onAllNodes(hasSetTextAction())[1].performTextInput("jajka")
         ui.onNodeWithContentDescription("Wstecz").performClick()
         waitForNotes { l -> l.singleOrNull()?.let { it.content == "- [ ] jajka" && it.label == "Dom" } == true }
+    }
+
+    @Test fun `wybor motywu`() {
+        fun night() = ui.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val scale = ui.activity.resources.configuration.fontScale
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithText("Ciemny").performScrollTo().performClick()
+        ui.waitForIdle()
+        assertEquals(Configuration.UI_MODE_NIGHT_YES, night())
+        assertEquals(scale, ui.activity.resources.configuration.fontScale)
+        shot("motyw")
+        ui.onNodeWithText("Jak w telefonie").performScrollTo().performClick()
+        ui.waitForIdle()
+        assertEquals(Configuration.UI_MODE_NIGHT_NO, night())
+    }
+
+    @Test @Config(qualifiers = "+night") fun `jasny mimo ciemnego telefonu`() {
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithText("Jasny").performScrollTo().performClick()
+        shot("motyw-jasny")
+        assertTrue(WindowCompat.getInsetsController(ui.activity.window, ui.activity.window.decorView).isAppearanceLightStatusBars)
+        assertEquals(Configuration.UI_MODE_NIGHT_NO, ui.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
     }
 
     @Test fun `import z Joplina`() {

@@ -3,6 +3,9 @@ package pl.karteczki
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import android.content.Context
+import android.content.res.Configuration
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -78,6 +81,24 @@ val Dark = darkColorScheme(
 @Composable
 fun AppTheme(content: @Composable () -> Unit) =
     MaterialTheme(if (isSystemInDarkTheme()) Dark else Light, typography = Type, content = content)
+
+val THEMES = listOf("" to "Jak w telefonie", "light" to "Jasny", "dark" to "Ciemny")
+
+/** Motyw z menu podmieniamy w konfiguracji okna, więc obejmuje też paski systemowe i wybór daty. */
+abstract class ThemedActivity : ComponentActivity() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        val night = when (base.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("theme", "")) {
+            "light" -> Configuration.UI_MODE_NIGHT_NO
+            "dark" -> Configuration.UI_MODE_NIGHT_YES
+            else -> return
+        }
+        applyOverrideConfiguration(Configuration().apply {
+            fontScale = 0f // 0 = bez zmiany; inaczej zniknąłby rozmiar czcionki z ustawień telefonu
+            uiMode = night
+        })
+    }
+}
 
 private const val LINES = -1
 private const val WAVES = -2
