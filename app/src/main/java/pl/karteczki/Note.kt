@@ -57,16 +57,21 @@ private const val ARCHIVE = "Archiwum"
 private const val COLOR = """\\?<!-- color:(\w+) -->"""
 private const val REMINDER = """\\?<!-- reminder:(\d{4}-\d\d-\d\dT\d\d:\d\d(?: [a-z]+)?) -->"""
 private const val LABELS = """\\?<!-- labels:([^<>\n]+) -->"""
-private val META = Regex("""(?:\n\n)?(?:(?:$COLOR|$REMINDER|$LABELS)\s*)+$""")
+private const val TITLE = """\\?<!-- title:([^<>\n]+) -->"""
+private val META = Regex("""(?:\n\n)?(?:(?:$COLOR|$REMINDER|$LABELS|$TITLE)\s*)+$""")
 
 fun Note.sameAs(o: Note) = title == o.title && content == o.content && color == o.color &&
     label == o.label && archived == o.archived && favorite == o.favorite && reminder == o.reminder && extra == o.extra
 
 fun Note.toJson(): JSONObject = JSONObject().put("favorite", favorite).also {
     if (readonly) return@also // serwer przyjmuje tu tylko "favorite"
-    it.put("title", title.ifBlank { deriveTitle(content) })
+    it.put("title", if (cleanTitle(title).isEmpty()) deriveTitle(content) else title)
+    // Tytuł jest na serwerze nazwą pliku. Gdy ta go zniekształci albo nie odróżni od wziętego z treści, pełny idzie w komentarzu.
+    val typed = title.replace(Regex("""[<>\\\n]"""), "").trim()
+        .takeIf { t -> t.isNotEmpty() && (cleanTitle(title) != title.trim() || isDerived(title, content)) }
     // Kolor na końcu, bo tylko tam szuka go wersja 1.1; etykiety na początku, żeby 1.7 nadal widziała resztę.
     val meta = listOfNotNull(
+        typed?.let { t -> "<!-- title:$t -->" },
         "<!-- labels:${joinLabels(extra)} -->".takeIf { extra.isNotEmpty() },
         "<!-- reminder:$reminder -->".takeIf { reminder.isNotEmpty() }, "<!-- color:$color -->".takeIf { color.isNotEmpty() },
     )
@@ -84,12 +89,11 @@ fun noteFromJson(o: JSONObject): Note {
     val archived = category == ARCHIVE || category.startsWith("$ARCHIVE/")
     val label = if (archived) category.removePrefix(ARCHIVE).removePrefix("/") else category
     val title = o.optString("title")
-    // Tytuł wzięty z pierwszej linii (także "Lista (2)" przy duplikacie nazwy pliku) nie jest osobnym tytułem.
-    val derived = title.replace(Regex(""" \(\d+\)$"""), "").let { bare ->
-        firstText(content)?.let { it == title || it == bare } ?: (bare in UNTITLED)
-    }
+    // Komentarz liczy się, dopóki nikt nie zmienił nazwy pliku poza aplikacją.
+    val typed = meta?.let { Regex(TITLE).find(it.value) }?.groupValues?.get(1)?.replace("\\", "")
+        ?.takeIf { cleanTitle(it).let { t -> t.isEmpty() || t == cleanTitle(title) || t == cleanTitle(bare(title)) } }
     return Note(
-        title = if (derived) "" else title,
+        title = typed ?: if (isDerived(title, content)) "" else title,
         content = if (tooBig) content.take(MAX_CONTENT) + "\n\n[" + local("Notatka za duża — całość w Nextcloud", "Note too large — see the full text in Nextcloud") + "]" else content,
         color = meta?.let { Regex(COLOR).find(it.value) }?.groupValues?.get(1).orEmpty(),
         reminder = meta?.let { Regex(REMINDER).find(it.value) }?.groupValues?.get(1).orEmpty(),
@@ -108,12 +112,21 @@ fun noteFromJson(o: JSONObject): Note {
 /** Zastępcze tytuły, które mógł nadać telefon w innym języku. */
 private val UNTITLED = listOf("Notatka", "Note")
 
+/** Bez dopisku, który Nextcloud dodaje przy powtórzonej nazwie pliku: "Lista (2)". */
+private fun bare(title: String) = title.replace(Regex(""" \(\d+\)$"""), "")
+
+/** Tytuł wzięty z pierwszej linii nie jest osobnym tytułem. */
+private fun isDerived(title: String, content: String) =
+    firstText(content)?.let { it == cleanTitle(title) || it == cleanTitle(bare(title)) } ?: (bare(title) in UNTITLED)
+
+/** Tyle z tytułu zostaje w nazwie pliku. */
+private fun cleanTitle(s: String) = s.replace(Regex("""[*|/\\:"<>?`]"""), "").trim().trimStart('.').take(100).trim()
+
 fun deriveTitle(content: String) = firstText(content) ?: local(UNTITLED[0], UNTITLED[1])
 
 private fun firstText(content: String): String? =
     content.lineSequence().map { line ->
-        Line.parse(line).text.replace(IMAGE, "").replace(Regex("""^\s*(#+|[-*+]|>)\s+"""), "")
-            .replace(Regex("""[*|/\\:"<>?`]"""), "").trim().trimStart('.').take(100).trim()
+        cleanTitle(Line.parse(line).text.replace(IMAGE, "").replace(Regex("""^\s*(#+|[-*+]|>)\s+"""), ""))
     }.firstOrNull { it.isNotEmpty() }
 
 // API Notes nie podaje daty utworzenia, więc nie ma sortowania według niej.

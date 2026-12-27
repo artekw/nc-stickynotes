@@ -48,6 +48,7 @@ Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest 
 
 | W Karteczkach | W Nextcloud |
 |---|---|
+| tytuł | nazwa pliku; gdy nie da się jej zapisać dokładnie (np. `?`) albo jest taka sama jak pierwsza linia, także komentarz `<!-- title:Co dalej? -->` na końcu pliku |
 | pierwsza etykieta | podfolder / kategoria |
 | kolejne etykiety | komentarz `<!-- labels:Praca\|Pilne -->` na końcu pliku |
 | przypięcie | ulubiona |
@@ -69,6 +70,7 @@ Wyeksportuj notatki z Joplina do pliku JEX, a potem wybierz w Karteczkach **Usta
 | W Joplinie | W Karteczkach |
 |---|---|
 | notatnik (także zagnieżdżony) | etykieta, np. `Dom/Kuchnia` |
+| tytuł | tytuł; pierwsza linia, która go powtarza, znika z treści |
 | tagi | `#tag` na końcu notatki |
 | zadanie | pole wyboru z tytułem zadania |
 | termin zadania | przypomnienie |
