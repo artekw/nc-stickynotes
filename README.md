@@ -34,7 +34,7 @@ Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Next
 ## Pierwsze kroki
 
 1. Zainstaluj i włącz Notes w Nextcloud.
-2. Zbuduj APK (niżej) i zainstaluj go na telefonie.
+2. Pobierz APK z [najnowszego wydania](https://github.com/artekw/nc-anachor/releases/latest) i zainstaluj go na telefonie.
 3. W aplikacji podaj adres serwera i zaloguj się w przeglądarce. Karteczki dostają osobne hasło aplikacji, które w każdej chwili unieważnisz w ustawieniach Nextcloud.
 
 Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest zainstalowana lub włączona.
