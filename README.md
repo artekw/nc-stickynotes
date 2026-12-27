@@ -1,8 +1,43 @@
 # Karteczki
 
-Notatnik na Androida w stylu Google Keep, który synchronizuje się z Nextcloud. Działa offline, bez własnego serwera: wystarczy oficjalna aplikacja [Notes](https://apps.nextcloud.com/apps/notes) (4.1+) zainstalowana w Nextcloud.
+Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Nextcloud. Każda notatka to zwykły plik Markdown, więc otworzysz ją też w przeglądarce i w innych programach.
 
-Każda notatka to plik Markdown (`.md`) w folderze Notes, więc można ją edytować też w przeglądarce i innych klientach.
+<p>
+  <img src="docs/lista.png" width="24%" alt="Lista notatek jako kolorowe karty">
+  <img src="docs/zdjecia.png" width="24%" alt="Notatka ze zdjęciami, przypomnieniem i listą zadań">
+  <img src="docs/pasek-lista.png" width="24%" alt="Edytor z paskiem formatowania">
+  <img src="docs/ciemny.png" width="24%" alt="Ciemny motyw i kolory notatek">
+</p>
+
+## Funkcje
+
+- **Notatki i listy zadań** z kolorami, wzorami tła, etykietami, przypinaniem, archiwum i wyszukiwaniem
+- **Pasek formatowania** Markdown z cofaniem i ponawianiem zmian
+- **Zdjęcia** z aparatu, galerii i przez „Udostępnij”
+- **Przypomnienia** jednorazowe, codzienne, tygodniowe, miesięczne i roczne
+- **Widżety**: „Notatki” (wszystkie, przypięte albo jedna etykieta) i „Notatka”, w której odhaczasz listę na ekranie głównym
+- **Praca offline**: zmiany wysyłają się, gdy wróci sieć
+- **Jasny i ciemny motyw**, zgodnie z ustawieniem telefonu
+
+<p>
+  <img src="docs/widget-notatki.png" width="38%" alt="Widżet Notatki">
+  <img src="docs/widget-notatka.png" width="30%" alt="Widżet Notatka z listą">
+</p>
+
+## Wymagania
+
+- Android 9 lub nowszy
+- Nextcloud z włączoną aplikacją [Notes](https://apps.nextcloud.com/apps/notes) 4.1 lub nowszą (zdjęcia wymagają 4.12.3), dostępny przez HTTPS
+
+## Pierwsze kroki
+
+1. Zainstaluj i włącz Notes w Nextcloud.
+2. Zbuduj APK (niżej) i zainstaluj go na telefonie.
+3. W aplikacji podaj adres serwera i zaloguj się w przeglądarce. Karteczki dostają osobne hasło aplikacji, które w każdej chwili unieważnisz w ustawieniach Nextcloud.
+
+Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest zainstalowana lub włączona.
+
+## Jak notatki wyglądają w Nextcloud
 
 | W Karteczkach | W Nextcloud |
 |---|---|
@@ -11,22 +46,33 @@ Każda notatka to plik Markdown (`.md`) w folderze Notes, więc można ją edyto
 | archiwum | folder `Archiwum/` |
 | kolor lub wzór tła | komentarz `<!-- color:red -->` na końcu pliku |
 | przypomnienie | komentarz `<!-- reminder:2026-11-10T18:00 weekly -->` na końcu pliku |
-| zdjęcia | pliki w `.attachments.<id>/`, w notatce `![](…)` (Notes 4.12.3+) |
+| zdjęcia | pliki w `.attachments.<id>/`, w notatce `![](…)` |
 | lista zadań | `- [ ]` / `- [x]` |
 | usunięcie | kosz Nextcloud |
 
-Zdjęcia są zmniejszane do 2048 px i pozbawiane danych EXIF (także położenia). Usunięcie zdjęcia z notatki nie kasuje pliku w Nextcloud; znika on razem z notatką.
-
-Gdy ta sama notatka zmieni się w dwóch miejscach naraz, zostają obie wersje, a lokalna dostaje dopisek „(konflikt)”.
-
-Wygląd wzorowany na [Anchor](https://github.com/zhfahim/anchor) (kod własny). Czcionki DM Sans i Playfair Display (OFL), ikony Lucide (ISC); licencje w `app/src/main/assets/licenses`.
-
-Widżety: „Notatki” (wszystkie, przypięte albo jedna etykieta) i „Notatka”, w której odhaczasz listę bez otwierania aplikacji.
+- **Konflikty:** gdy ta sama notatka zmieni się w dwóch miejscach naraz, zostają obie wersje, a lokalna dostaje dopisek „(konflikt)”.
+- **Zdjęcia** są zmniejszane do 2048 px i tracą dane EXIF, także położenie. Usunięcie zdjęcia z notatki nie kasuje pliku w Nextcloud; znika on razem z notatką.
 
 ## Budowanie
 
-Android Studio albo `./gradlew assembleRelease` (JDK 21, `ANDROID_HOME`). APK trafia do `app/build/outputs/apk/release/`; podpisuje go lokalny klucz debug, więc przed publikacją podstaw własny.
+Potrzebne są JDK 21 i Android SDK (zmienna `ANDROID_HOME`), albo po prostu Android Studio.
+
+```sh
+./gradlew assembleRelease
+```
+
+APK trafia do `app/build/outputs/apk/release/`. Podpisuje go lokalny klucz debug, więc przed publikacją podstaw własny. Aktualizacja zainstaluje się na starszej wersji tylko wtedy, gdy obie mają ten sam podpis.
 
 ## Testy
 
-`./gradlew testDebugUnitTest` — bez emulatora, na atrapie API. Aby te same scenariusze przeszły na prawdziwym serwerze, ustaw `NC_URL`, `NC_USER`, `NC_PASSWORD`. **Użyj konta testowego: testy usuwają z niego wszystkie notatki.**
+```sh
+./gradlew testDebugUnitTest
+```
+
+Działają bez emulatora, na atrapie API. Aby scenariusze synchronizacji przeszły też na prawdziwym serwerze, ustaw `NC_URL`, `NC_USER` i `NC_PASSWORD`.
+
+> **Uwaga:** użyj konta testowego. Testy usuwają z niego wszystkie notatki.
+
+## Licencja
+
+[MIT](LICENSE). Wygląd jest wzorowany na [Anchor](https://github.com/zhfahim/anchor), kod jest własny. Czcionki DM Sans i Playfair Display (OFL) oraz ikony Lucide (ISC) mają licencje w `app/src/main/assets/licenses`.
