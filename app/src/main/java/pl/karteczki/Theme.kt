@@ -60,14 +60,14 @@ private val Type = Typography().run {
 }
 
 private val Ink = Color(0xFF2D3142)
-private val Light = lightColorScheme(
+val Light = lightColorScheme(
     primary = Color(0xFFC4572A), onPrimary = Color.White, secondaryContainer = Color(0xFFDFE5EC), onSecondaryContainer = Ink,
     background = Color(0xFFF0F4F8), onBackground = Ink, surface = Color.White, onSurface = Ink, onSurfaceVariant = Color(0xFF4F5D75),
     surfaceVariant = Color(0xFFE3E8EE), surfaceContainerLow = Color(0xFFF0F4F8), surfaceContainer = Color.White, surfaceContainerHigh = Color.White,
     outline = Color(0xFF788497), outlineVariant = Color(0xFFD8DEE6), inverseSurface = Ink, inverseOnSurface = Color(0xFFF5F6F8),
     inversePrimary = Color(0xFFF39A70),
 )
-private val Dark = darkColorScheme(
+val Dark = darkColorScheme(
     primary = Color(0xFFEF8354), onPrimary = Color(0xFF1C1D21), secondaryContainer = Color(0xFF2B2D33), onSecondaryContainer = Color(0xFFEAEAEA),
     background = Color(0xFF111214), onBackground = Color(0xFFEAEAEA), surface = Color(0xFF1C1D21), onSurface = Color(0xFFEAEAEA),
     onSurfaceVariant = Color(0xFF9CA8B8), surfaceVariant = Color(0xFF26272C), surfaceContainerLow = Color(0xFF16171A),
@@ -114,9 +114,11 @@ class Tones(val bg: Color, val text: Color, val pattern: Int) {
 }
 
 @Composable
-fun tones(id: String): Tones {
+fun tones(id: String) = noteTones(id, isSystemInDarkTheme())
+
+fun noteTones(id: String, dark: Boolean): Tones {
     val c = (COLORS + PATTERNS).find { it.id == id } ?: COLORS[0]
-    return Tones(Color(if (isSystemInDarkTheme()) c.dark else c.light), MaterialTheme.colorScheme.onSurface, c.pattern)
+    return Tones(Color(if (dark) c.dark else c.light), (if (dark) Dark else Light).onSurface, c.pattern)
 }
 
 @Composable

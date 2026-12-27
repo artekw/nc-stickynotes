@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -49,9 +51,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.coerceIn
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
@@ -88,7 +93,7 @@ fun toggleChecklist(content: String): String {
 /** [close] dostaje komunikat i stan notatki do przywrócenia przez "Cofnij". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> Unit) {
+fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (String?, Note?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<Note?>(null) }
@@ -97,6 +102,11 @@ fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> 
     var loaded by remember { mutableStateOf(false) }
     var lines by remember { mutableStateOf<List<Line>?>(null) } // != null: notatka z listą zadań
     var focusKey by remember { mutableStateOf<Long?>(null) }
+    var active by remember { mutableStateOf<FieldState?>(null) } // pole z kursorem; na nim działa pasek formatowania
+    val undo = remember { mutableStateListOf<Note>() }
+    val redo = remember { mutableStateListOf<Note>() }
+    var lastEdit by remember { mutableLongStateOf(0L) }
+    var focusAtEnd by remember { mutableStateOf(false) } // kursor na końcu nowej linii zamiast na początku
     var menu by remember { mutableStateOf(false) }
     var colorSheet by remember { mutableStateOf(false) }
     var reminderSheet by remember { mutableStateOf(false) }
@@ -112,9 +122,12 @@ fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> 
     // Edytor trzyma notatkę tylko, gdy jest widoczny; po powrocie do aplikacji wczytuje świeżą wersję.
     LifecycleStartEffect(id) {
         val job = scope.launch {
-            val n = repo.open(id) ?: Note(id = id, label = newLabel)
+            val n = repo.open(id) ?: Note(id = id, label = newLabel, content = if (newList) "- [ ] " else "")
             val (body, images) = splitImages(n.content)
-            if (state?.content != body) lines = toLines(body).takeIf { l -> l.any { it.checked != null } }
+            if (state?.content != body) {
+                lines = toLines(body).takeIf { l -> l.any { it.checked != null } }
+                if (body == "- [ ] ") focusKey = lines?.first()?.key
+            }
             state = n.copy(content = body)
             tail = images
             saved = n
@@ -156,12 +169,47 @@ fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> 
             Toast.makeText(context, "Brak aplikacji aparatu", Toast.LENGTH_LONG).show()
         }
     }
-    fun setContent(content: String) {
+    /** Szybkie pisanie to jeden krok cofania. */
+    fun checkpoint(force: Boolean = false) {
+        val time = SystemClock.uptimeMillis()
+        if (force || undo.isEmpty() || time - lastEdit > 1000) {
+            undo += note
+            if (undo.size > 100) undo.removeAt(0)
+        }
+        lastEdit = time
+        redo.clear()
+    }
+    fun setContent(content: String, force: Boolean = false) {
+        if (content != note.content) checkpoint(force)
         state = note.copy(content = content.take(MAX_CONTENT), modified = now())
     }
     fun setLines(new: List<Line>) {
         lines = new
         setContent(new.toContent())
+    }
+    /** Linie zachowują klucze według pozycji, żeby kursor nie uciekał z listy. */
+    fun relines(content: String) = toLines(content).mapIndexed { i, l -> l.copy(key = lines?.getOrNull(i)?.key ?: l.key) }
+        .takeIf { l -> l.any { it.checked != null } }
+    fun travel(from: MutableList<Note>, to: MutableList<Note>) {
+        val n = from.removeLastOrNull() ?: return
+        to += note
+        lines = relines(n.content)
+        state = note.copy(title = n.title, content = n.content, modified = now())
+        lastEdit = 0
+    }
+    fun toggleCheckbox(field: FieldState) {
+        val row = lines?.find { it.key == field.key }
+        if (row != null) {
+            val new = lines!!.map { if (it.key == row.key) (if (it.checked == null) Line.parse(toCheckboxes(TextFieldValue(it.text)).text) else it.copy(checked = null)).copy(key = it.key) else it }
+            setContent(new.toContent(), true)
+            lines = new.takeIf { l -> l.any { it.checked != null } }
+        } else {
+            val v = toCheckboxes(field.value)
+            setContent(v.text, true)
+            lines = toLines(v.text)
+            focusAtEnd = true
+            focusKey = lines!!.getOrNull(v.text.take(v.selection.max).count { it == '\n' })?.key
+        }
     }
     fun leave(message: String, action: (Note) -> Unit) {
         val before = note.copy(content = note.content + tail)
@@ -191,7 +239,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> 
                         val content = toggleChecklist(note.content)
                         lines = toLines(content).takeIf { l -> l.any { it.checked != null } }
                         focusKey = lines?.firstOrNull { it.checked != null }?.key
-                        setContent(content)
+                        setContent(content, true)
                     }) { Glyph(R.drawable.ic_list_checks, "Lista zadań") }
                     IconButton({ menu = true }) { Glyph(R.drawable.ic_ellipsis, "Więcej") }
                     DropdownMenu(menu, { menu = false }) {
@@ -217,11 +265,21 @@ fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> 
                 },
             )
         },
+        bottomBar = {
+            val field = active
+            if (field != null && !note.readonly) FormatBar(
+                field, lines?.find { it.key == field.key }, t, undo.isNotEmpty(), redo.isNotEmpty(),
+                format = { checkpoint(true); field.update(it(field.value)) },
+                checkbox = { toggleCheckbox(field) },
+                indentRow = { more -> setLines(lines!!.map { if (it.key == field.key) it.copy(prefix = indent(it.prefix, more)) else it }) },
+                undo = { travel(undo, redo) }, redo = { travel(redo, undo) },
+            )
+        },
     ) { padding ->
         val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
         val title: @Composable () -> Unit = {
             Column(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(10.dp)) {
-                Field(note.title, { state = note.copy(title = it.replace("\n", " ").take(200), modified = now()) }, "Tytuł",
+                Field(note.title, { checkpoint(); state = note.copy(title = it.replace("\n", " ").take(200), modified = now()) }, "Tytuł",
                     MaterialTheme.typography.headlineSmall.copy(color = t.text), Modifier.fillMaxWidth(), note.readonly)
                 val words = remember(note.content) { WORD.findAll(note.content).count() }
                 Text("Edytowano ${day(note.modified)}  ·  Słowa: $words", color = t.muted, style = MaterialTheme.typography.bodyMedium)
@@ -259,15 +317,15 @@ fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> 
         }
         val rows = lines
         if (rows == null) {
-            Column(Modifier.padding(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 8.dp)) {
+            Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 8.dp)) {
                 title()
-                Field(note.content, ::setContent, "Notatka", style, Modifier.fillMaxWidth(), note.readonly)
+                Field(note.content, { setContent(it) }, "Notatka", style, Modifier.fillMaxWidth(), note.readonly, { active = it(active) })
             }
         } else {
-            LazyColumn(Modifier.padding(padding).imePadding().fillMaxSize().padding(horizontal = 8.dp)) {
+            LazyColumn(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().padding(horizontal = 8.dp)) {
                 item { Box(Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp)) { title() } }
                 items(rows, { it.key }) { line ->
-                    LineRow(line, style, t, note.readonly, line.key == focusKey, { focusKey = null }, remove = {
+                    LineRow(line, style, t, note.readonly, line.key == focusKey, focusAtEnd, { focusKey = null; focusAtEnd = false }, { active = it(active) }, remove = {
                         val left = rows - line
                         if (left.none { it.checked != null }) lines = null
                         if (lines != null) setLines(left) else setContent(left.toContent())
@@ -276,7 +334,10 @@ fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> 
                         val parts = new.text.split("\n")
                         val replacement = parts.mapIndexed { i, t ->
                             if (i == 0) new.copy(text = t)
-                            else Line(t, new.checked?.let { false }, new.prefix).also { focusKey = it.key }
+                            else Line(t, new.checked?.let { false }, new.prefix).also {
+                                focusKey = it.key
+                                focusAtEnd = t.isNotBlank() && blockOf(t) == t.trim() // sam znacznik kolejnego punktu
+                            }
                         }
                         setLines(rows.flatMap { if (it.key == line.key) replacement else listOf(it) })
                     }
@@ -304,7 +365,8 @@ fun Editor(repo: Repo, id: String, newLabel: String, close: (String?, Note?) -> 
 
 @Composable
 private fun LineRow(
-    line: Line, style: TextStyle, t: Tones, readonly: Boolean, focus: Boolean, focused: () -> Unit, remove: () -> Unit, change: (Line) -> Unit,
+    line: Line, style: TextStyle, t: Tones, readonly: Boolean, focus: Boolean, atEnd: Boolean, focused: () -> Unit,
+    onActive: ((FieldState?) -> FieldState?) -> Unit, remove: () -> Unit, change: (Line) -> Unit,
 ) {
     val requester = remember { FocusRequester() }
     val onFocused by rememberUpdatedState(focused)
@@ -326,16 +388,36 @@ private fun LineRow(
         val done = line.checked == true
         Field(line.text, { change(line.copy(text = it)) }, "",
             if (done) style.copy(t.muted, textDecoration = TextDecoration.LineThrough) else style,
-            Modifier.weight(1f).then(if (line.checked == null) Modifier.padding(vertical = 4.dp) else Modifier.padding(top = 10.dp, bottom = 6.dp)).focusRequester(requester), readonly)
+            Modifier.weight(1f).then(if (line.checked == null) Modifier.padding(vertical = 4.dp) else Modifier.padding(top = 10.dp, bottom = 6.dp)).focusRequester(requester), readonly, onActive, line.key, focus && atEnd)
         if (line.checked != null && !readonly) IconButton(remove) { Glyph(R.drawable.ic_x, "Usuń element", t.muted, 16.dp) }
     }
 }
 
-/** Pole bez ramki; Markdown jest podświetlany na żywo, a znaczniki pozostają widoczne. */
+/** Tekst z zaznaczeniem, dostępny dla paska formatowania; [key] to linia listy albo null. */
+class FieldState(val key: Long?, text: String, atEnd: Boolean) {
+    var value by mutableStateOf(TextFieldValue(text, TextRange(if (atEnd) text.length else 0)))
+    var change: (String) -> Unit = {}
+    fun update(v: TextFieldValue) {
+        val old = value.text
+        value = v
+        if (v.text != old) change(v.text)
+    }
+}
+
+/**
+ * Pole bez ramki; Markdown jest podświetlany na żywo, a znaczniki pozostają widoczne.
+ * [onActive] zgłasza zdobycie i utratę kursora jako zmianę aktywnego pola.
+ */
 @Composable
 private fun Field(
     value: String, change: (String) -> Unit, hint: String, style: TextStyle, modifier: Modifier = Modifier, readonly: Boolean = false,
+    onActive: ((FieldState?) -> FieldState?) -> Unit = {}, key: Long? = null, atEnd: Boolean = false,
 ) {
+    val field = remember { FieldState(key, value, atEnd) }
+    field.change = change
+    // Tekst zmieniony z zewnątrz (cofnięcie, podział linii): zachowaj kursor, o ile się mieści.
+    if (field.value.text != value) field.value = TextFieldValue(value, field.value.selection.coerceIn(0, value.length))
+    DisposableEffect(field) { onDispose { onActive { if (it === field) null else it } } }
     val accent = MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.outline
     val highlight = remember(accent, dim) {
@@ -345,7 +427,9 @@ private fun Field(
         }
     }
     BasicTextField(
-        value, change, modifier.semantics { if (hint.isNotEmpty()) contentDescription = hint }, readOnly = readonly, textStyle = style,
+        field.value, { field.update(continueList(field.value, it)) },
+        modifier.onFocusChanged { f -> onActive { if (f.isFocused) field else if (it === field) null else it } }
+            .semantics { if (hint.isNotEmpty()) contentDescription = hint }, readOnly = readonly, textStyle = style,
         cursorBrush = SolidColor(accent), visualTransformation = highlight,
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         decorationBox = { inner ->
@@ -355,6 +439,46 @@ private fun Field(
             }
         },
     )
+}
+
+@Composable
+private fun FormatBar(
+    field: FieldState, row: Line?, t: Tones, canUndo: Boolean, canRedo: Boolean, format: ((TextFieldValue) -> TextFieldValue) -> Unit,
+    checkbox: () -> Unit, indentRow: (Boolean) -> Unit, undo: () -> Unit, redo: () -> Unit,
+) {
+    val isTask = row?.checked != null
+    val block = if (isTask) "" else blockOf(currentLine(field.value))
+
+    @Composable
+    fun tool(icon: Int, name: String, on: Boolean = false, enabled: Boolean = true, click: () -> Unit) {
+        val tint = if (on) MaterialTheme.colorScheme.primary else t.text
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) t.border else Color.Transparent)
+                .clickable(enabled, onClickLabel = name, role = Role.Button, onClick = click),
+            Alignment.Center,
+        ) { Glyph(icon, name, if (enabled) tint else tint.copy(alpha = 0.35f), 20.dp) }
+    }
+
+    Column(Modifier.background(t.chip).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+        HorizontalDivider(color = t.border)
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                tool(R.drawable.ic_square_check, "Pole wyboru", isTask, click = checkbox)
+                tool(R.drawable.ic_list, "Punkt listy", block == "-", !isTask) { format { toggleBlock(it, "-") } }
+                tool(R.drawable.ic_bold, "Pogrubienie") { format { toggleInline(it, "**") } }
+                tool(R.drawable.ic_italic, "Kursywa") { format { toggleInline(it, "*") } }
+                tool(R.drawable.ic_heading, "Nagłówek", block.startsWith("#"), !isTask) { format { toggleBlock(it, "#") } }
+                tool(R.drawable.ic_strikethrough, "Przekreślenie") { format { toggleInline(it, "~~") } }
+                tool(R.drawable.ic_link, "Odnośnik") { format(::insertLink) }
+                tool(R.drawable.ic_text_quote, "Cytat", block == ">", !isTask) { format { toggleBlock(it, ">") } }
+                tool(R.drawable.ic_code, "Kod") { format { toggleInline(it, "`") } }
+                tool(R.drawable.ic_indent_decrease, "Zmniejsz wcięcie") { if (isTask) indentRow(false) else format { indent(it, false) } }
+                tool(R.drawable.ic_indent_increase, "Zwiększ wcięcie") { if (isTask) indentRow(true) else format { indent(it, true) } }
+            }
+            tool(R.drawable.ic_undo_2, "Cofnij zmianę", enabled = canUndo, click = undo)
+            tool(R.drawable.ic_redo_2, "Ponów zmianę", enabled = canRedo, click = redo)
+        }
+    }
 }
 
 @Composable

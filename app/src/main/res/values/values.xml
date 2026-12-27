@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">Karteczki</string>
+    <string name="notes_widget">Notatki</string>
+    <string name="notes_widget_description">Karty: wszystkie, przypięte albo z jednej etykiety. Nowa notatka lub lista jednym dotknięciem.</string>
+    <string name="note_widget">Notatka</string>
+    <string name="note_widget_description">Jedna notatka z listą, którą odhaczysz na ekranie głównym.</string>
     <color name="ic_bg">#FFD54F</color>
     <style name="Theme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#C4572A</item>

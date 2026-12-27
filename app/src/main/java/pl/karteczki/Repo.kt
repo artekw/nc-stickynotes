@@ -118,12 +118,10 @@ class Repo(
 
     // --- operacje UI ---
 
-    private fun edit(block: () -> Unit) {
-        scope.launch {
-            block()
-            reload()
-            if (account.value != null) onEdit()
-        }
+    private fun edit(block: () -> Unit) = scope.launch {
+        block()
+        reload()
+        if (account.value != null) onEdit()
     }
 
     /** Zapisuje pola użytkownika. Cofa też usunięcie, nawet jeśli zdążyło się zsynchronizować. */
@@ -136,6 +134,15 @@ class Repo(
             insert(n.copy(readonly = false, remoteId = null, etag = "", dirty = 1))
         }
     }
+
+    /** Odhaczenie z widżetu; [raw] pilnuje, by nieaktualny widżet nie trafił w inną linię. */
+    suspend fun toggleItem(id: String, index: Int, raw: String) = edit {
+        val n = select("id=? AND deleted=0 AND readonly=0", id).firstOrNull() ?: return@edit
+        val lines = toLines(n.content)
+        val line = lines.getOrNull(index)?.takeIf { it.raw == raw } ?: return@edit
+        val content = lines.map { if (it === line) it.copy(checked = it.checked != true) else it }.toContent()
+        exec("UPDATE notes SET content=?,modified=?,dirty=dirty+1 WHERE id=?", content, now(), id)
+    }.join()
 
     fun delete(id: String) = edit { exec("UPDATE notes SET deleted=1 WHERE id=?", id) }
 

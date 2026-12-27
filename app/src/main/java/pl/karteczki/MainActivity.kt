@@ -15,9 +15,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
-    private var shared by mutableStateOf<String?>(null)
+    private var shared by mutableStateOf<Opened?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,9 +32,13 @@ class MainActivity : ComponentActivity() {
         receive(intent)
     }
 
-    /** Otwiera notatkę z powiadomienia albo robi nową z tekstu lub zdjęć z "Udostępnij". */
+    /** Otwiera notatkę z powiadomienia lub widżetu albo robi nową z tekstu lub zdjęć z "Udostępnij". */
     private fun receive(intent: Intent) {
-        if (intent.action == OPEN) shared = intent.getStringExtra(OPEN)
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return // "ostatnie" powtarza stary Intent
+        when (intent.action) {
+            OPEN -> shared = intent.getStringExtra(OPEN)?.let { Opened(it) }
+            NEW, NEW_LIST -> shared = Opened(UUID.randomUUID().toString(), intent.getStringExtra(LABEL).orEmpty(), intent.action == NEW_LIST)
+        }
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
         val pictures = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             ?: listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
@@ -46,14 +51,20 @@ class MainActivity : ComponentActivity() {
             val full = note.copy(content = note.content + tail)
             if ((full.title + full.content).isBlank()) return@launch
             repo.save(full)
-            shared = full.id
+            shared = Opened(full.id)
         }
     }
 
     companion object {
         const val OPEN = "pl.karteczki.OPEN"
+        const val NEW = "pl.karteczki.NEW"
+        const val NEW_LIST = "pl.karteczki.NEW_LIST"
+        const val LABEL = "pl.karteczki.LABEL"
     }
 }
+
+/** Notatka do pokazania; [label] i [list] liczą się tylko, gdy jeszcze nie istnieje. */
+data class Opened(val id: String, val label: String = "", val list: Boolean = false)
 
 /** Pomija pliki, których nie da się odczytać jako obraz. */
 fun importAll(repo: Repo, uris: List<Uri>): List<String> = uris.take(20).mapNotNull {

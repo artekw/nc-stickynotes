@@ -50,15 +50,18 @@ import java.time.LocalDateTime
 import java.util.UUID
 
 @Composable
-fun Root(repo: Repo, shared: String?, onSharedOpened: () -> Unit) {
+fun Root(repo: Repo, shared: Opened?, onSharedOpened: () -> Unit) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var newList by rememberSaveable { mutableStateOf(false) }
     var newLabel by rememberSaveable { mutableStateOf("") } // nowa notatka dziedziczy etykietę widoku
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(shared) {
         if (shared != null) {
-            openId = shared
+            newLabel = shared.label
+            newList = shared.list
+            openId = shared.id
             onSharedOpened()
         }
     }
@@ -71,12 +74,13 @@ fun Root(repo: Repo, shared: String?, onSharedOpened: () -> Unit) {
     if (id == null) {
         Home(repo, snackbar) { id, label ->
             newLabel = label
+            newList = false
             openId = id
         }
     } else {
         BackHandler { openId = null }
         key(id) {
-            Editor(repo, id, newLabel) { message, undo ->
+            Editor(repo, id, newLabel, newList) { message, undo ->
                 openId = null
                 if (message != null && undo != null) scope.launch {
                     snackbar.currentSnackbarData?.dismiss()

@@ -1,5 +1,6 @@
 package pl.karteczki
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -12,12 +13,17 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -66,6 +72,42 @@ class UiTest {
         ui.onNodeWithText("Cofnij").performClick()
         waitForNotes { it.size == 1 }
         ui.onNodeWithText("Zakupy").assertIsDisplayed()
+    }
+
+    @Test fun `pasek formatowania`() {
+        repo.save(Note(title = "Plan", content = "mleko"))
+        waitForNotes { it.size == 1 }
+        ui.onNodeWithText("Plan").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+        ui.onNodeWithContentDescription("Pogrubienie").assertDoesNotExist()
+        val body = ui.onNodeWithContentDescription("Notatka")
+        body.performClick()
+        body.performTextInputSelection(TextRange(0, 5))
+        ui.onNodeWithContentDescription("Pogrubienie").performClick()
+        ui.onNodeWithText("**mleko**").assertIsDisplayed()
+        shot("pasek")
+        ui.onNodeWithContentDescription("Cofnij zmianę").performClick()
+        ui.onNodeWithText("mleko").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Ponów zmianę").performClick()
+        ui.onNodeWithContentDescription("Pole wyboru").performClick()
+        ui.onNodeWithText("**mleko**").performTextInput(" 2%") // kursor na końcu
+        ui.onNodeWithContentDescription("Zwiększ wcięcie").performScrollTo().performClick()
+        shot("pasek-lista")
+        ui.onNodeWithContentDescription("Wstecz").performClick()
+        ui.waitForIdle()
+        Thread.sleep(500) // zapis w tle
+        assertEquals("  - [ ] **mleko** 2%", repo.notes.value!!.single().content)
+    }
+
+    @Test fun `nowa lista z widzetu`() {
+        ui.activityRule.scenario.onActivity {
+            it.startActivity(Intent(it, MainActivity::class.java).setAction(MainActivity.NEW_LIST).putExtra(MainActivity.LABEL, "Dom"))
+            InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, Shadows.shadowOf(it).nextStartedActivity)
+        }
+        ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+        ui.onAllNodes(hasSetTextAction())[1].performTextInput("jajka")
+        ui.onNodeWithContentDescription("Wstecz").performClick()
+        waitForNotes { l -> l.singleOrNull()?.let { it.content == "- [ ] jajka" && it.label == "Dom" } == true }
     }
 
     @Test fun ekrany() {

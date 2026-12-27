@@ -21,6 +21,8 @@ Gdy ta sama notatka zmieni się w dwóch miejscach naraz, zostają obie wersje, 
 
 Wygląd wzorowany na [Anchor](https://github.com/zhfahim/anchor) (kod własny). Czcionki DM Sans i Playfair Display (OFL), ikony Lucide (ISC); licencje w `app/src/main/assets/licenses`.
 
+Widżety: „Notatki” (wszystkie, przypięte albo jedna etykieta) i „Notatka”, w której odhaczasz listę bez otwierania aplikacji.
+
 ## Budowanie
 
 Android Studio albo `./gradlew assembleRelease` (JDK 21, `ANDROID_HOME`). APK trafia do `app/build/outputs/apk/release/`; podpisuje go lokalny klucz debug, więc przed publikacją podstaw własny.
