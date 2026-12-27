@@ -1,6 +1,8 @@
 package pl.karteczki
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -43,6 +45,31 @@ class FormatTest {
         check("  - a|", "- a|") { indent(it, false) }
         check("|a", "|a") { indent(it, false) }
         check("- a|\nb", "- [ ] a|\nb", ::toCheckboxes)
+    }
+
+    @Test fun `podglad chowa znaczniki poza linia z kursorem`() {
+        fun show(s: String, active: TextRange?) = preview(s, active, Color.Red, Color.Gray)
+        val src = "# Tytuł\n* **a** (b)\n  - ~~c~~\n[d](https://x.pl) `e`\nx ![z*y*](foto.jpg)\n![](local:a.jpg)\n> f"
+        assertEquals("Tytuł\n• a (b)\n  • c\nd e\nx \n\nf", show(src, null).text.text)
+        assertEquals("Tytuł\n* **a** (b)\n  • c\nd e\nx \n\nf", show(src, TextRange(10)).text.text)
+        assertEquals("# Tytuł\n* **a** (b)\n  • c\nd e\nx \n\nf", show(src, TextRange(0, 9)).text.text)
+        assertEquals(src, show(src, TextRange(0, src.length)).text.text)
+        val bold = show(src, null).text.spanStyles.filter { it.item.fontWeight == FontWeight.Bold }.map { it.start to it.end }
+        assertEquals(listOf(0 to 5, 8 to 9), bold)
+
+        // Kursor musi wracać w to samo miejsce, inaczej pole tekstowe się wywali.
+        for (s in listOf(src, "", "**", "****a****", "- ", "*a* *b*", "#  \n", "![](x)", "**a\nb**", "- **x** _y_\n\n")) {
+            for (a in listOf(null) + (0..s.length).map { TextRange(it) }) {
+                val t = show(s, a)
+                val map = t.offsetMapping
+                val there = (0..s.length).map(map::originalToTransformed)
+                val back = (0..t.text.length).map(map::transformedToOriginal)
+                assertEquals(there.sorted(), there)
+                assertEquals(back.sorted(), back)
+                assertEquals(listOf(0, t.text.length, s.length), listOf(there.first().coerceAtMost(0), there.last(), back.last()))
+                for (i in 0..t.text.length) assertEquals("$s $a $i", i, map.originalToTransformed(back[i]))
+            }
+        }
     }
 
     @Test fun `odnosnik`() {

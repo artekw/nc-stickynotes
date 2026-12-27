@@ -154,7 +154,12 @@ class UiTest {
         ui.onNodeWithContentDescription("Wyczyść").performClick()
         ui.onNodeWithText("Wyjazd w góry").performClick()
         ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+        ui.onNodeWithText("Plan\n• nocleg\n• mapa i GPX\n\nWięcej: strona").assertIsDisplayed()
         shot("edytor")
+        ui.onNodeWithContentDescription("Notatka").performClick()
+        ui.onNodeWithContentDescription("Notatka").performTextInputSelection(TextRange(20))
+        ui.onNodeWithText("Plan\n• nocleg\n- *mapa* i `GPX`\n\nWięcej: strona").assertIsDisplayed()
+        shot("edytor-kursor")
         ui.onNodeWithContentDescription("Wstecz").performClick()
         ui.onNodeWithContentDescription("Menu").performClick()
         shot("menu")

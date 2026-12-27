@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -405,7 +406,7 @@ class FieldState(val key: Long?, text: String, atEnd: Boolean) {
 }
 
 /**
- * Pole bez ramki; Markdown jest podświetlany na żywo, a znaczniki pozostają widoczne.
+ * Pole bez ramki; Markdown jest sformatowany na żywo, znaczniki widać tylko w linii z kursorem.
  * [onActive] zgłasza zdobycie i utratę kursora jako zmianę aktywnego pola.
  */
 @Composable
@@ -420,15 +421,17 @@ private fun Field(
     DisposableEffect(field) { onDispose { onActive { if (it === field) null else it } } }
     val accent = MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.outline
-    val highlight = remember(accent, dim) {
+    var focused by remember { mutableStateOf(false) }
+    val active = field.value.selection.takeIf { focused && !readonly }
+    val highlight = remember(accent, dim, active) {
         VisualTransformation {
-            // ponytail: regexy na całym tekście przy każdym znaku, więc długie notatki bez podświetlania
-            TransformedText(if (it.length > 20_000) it else markdown(it.text, true, accent, dim), OffsetMapping.Identity)
+            // ponytail: regexy na całym tekście przy każdym znaku, więc długie notatki bez formatowania
+            if (it.length > 20_000) TransformedText(it, OffsetMapping.Identity) else preview(it.text, active, accent, dim)
         }
     }
     BasicTextField(
         field.value, { field.update(continueList(field.value, it)) },
-        modifier.onFocusChanged { f -> onActive { if (f.isFocused) field else if (it === field) null else it } }
+        modifier.onFocusChanged { f -> focused = f.isFocused; onActive { if (f.isFocused) field else if (it === field) null else it } }
             .semantics { if (hint.isNotEmpty()) contentDescription = hint }, readOnly = readonly, textStyle = style,
         cursorBrush = SolidColor(accent), visualTransformation = highlight,
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
@@ -446,6 +449,7 @@ private fun FormatBar(
     field: FieldState, row: Line?, t: Tones, canUndo: Boolean, canRedo: Boolean, format: ((TextFieldValue) -> TextFieldValue) -> Unit,
     checkbox: () -> Unit, indentRow: (Boolean) -> Unit, undo: () -> Unit, redo: () -> Unit,
 ) {
+    val context = LocalContext.current
     val isTask = row?.checked != null
     val block = if (isTask) "" else blockOf(currentLine(field.value))
 
@@ -463,6 +467,14 @@ private fun FormatBar(
         HorizontalDivider(color = t.border)
         Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                val link = linkIn(currentLine(field.value))
+                if (link != null) tool(R.drawable.ic_external_link, "Otwórz odnośnik") {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri()))
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(context, "Brak przeglądarki", Toast.LENGTH_LONG).show()
+                    }
+                }
                 tool(R.drawable.ic_square_check, "Pole wyboru", isTask, click = checkbox)
                 tool(R.drawable.ic_list, "Punkt listy", block == "-", !isTask) { format { toggleBlock(it, "-") } }
                 tool(R.drawable.ic_bold, "Pogrubienie") { format { toggleInline(it, "**") } }
