@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
@@ -26,12 +27,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.res.painterResource
@@ -138,10 +141,10 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
 
     val sorted = remember(all, sort) { all.orEmpty().sortedAs(sort) }
     val visible = sorted.filter { n ->
-        (label == null || n.label == label) &&
+        (label == null || label in n.labels) &&
             // jak w Keep: szukanie obejmuje też archiwum
             (if (query.isBlank()) n.archived == archive
-            else listOf(n.title, n.content, n.label).any { it.contains(query.trim(), ignoreCase = true) })
+            else (n.labels + n.title + n.content).any { it.contains(query.trim(), ignoreCase = true) })
     }
     val chosen = visible.filter { it.id in selected } // tylko widoczne: akcja nie może ruszyć notatek ukrytych przez wyszukiwanie
     BackHandler(chosen.isNotEmpty()) { selected = emptySet() }
@@ -170,16 +173,12 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                 }
                 DrawerItem("Notatki", R.drawable.ic_notebook_pen, !archive && label == null) { show(false, null) }
                 DrawerItem("Archiwum", R.drawable.ic_archive, archive) { show(true, null) }
-                val labels = all.orEmpty().map { it.label }.filter { it.isNotEmpty() }.distinct().sorted()
+                val labels = all.orEmpty().labels()
                 if (labels.isNotEmpty()) SectionTitle("Etykiety", null, Modifier.padding(16.dp, 20.dp, 0.dp, 8.dp))
                 for (l in labels) DrawerItem(l, R.drawable.ic_hash, label == l, labelColor(l)) { show(false, l) }
                 HorizontalDivider(Modifier.padding(16.dp, 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 DrawerItem(account?.let { "${it.user}\n${it.server.removePrefix("https://")}" } ?: "Połącz z Nextcloud", R.drawable.ic_cloud, false) {
                     accountDialog = true
-                    scope.launch { drawer.close() }
-                }
-                DrawerItem("Importuj z Joplin", R.drawable.ic_import, false) {
-                    importDialog = true
                     scope.launch { drawer.close() }
                 }
                 DrawerItem("Ustawienia", R.drawable.ic_settings, false) {
@@ -228,16 +227,16 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
         }
     }
     if (accountDialog) AccountDialog(repo, account) { accountDialog = false }
-    if (labelDialog && chosen.isNotEmpty()) LabelDialog(repo, chosen.map { it.label }.distinct().singleOrNull().orEmpty(), { labelDialog = false }) { new ->
-        act("Zmieniono etykietę") { l -> repo.organize(l.map { it.copy(label = new) }) }
+    if (labelDialog && chosen.isNotEmpty()) LabelDialog(repo, chosen, { labelDialog = false }) { change ->
+        act("Zmieniono etykiety") { l -> repo.organize(l.map(change)) }
     }
-    if (settings) SettingsSheet { settings = false }
+    if (settings) SettingsSheet({ settings = false; importDialog = true }) { settings = false }
     ImportDialog(repo, importDialog) { importDialog = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsSheet(close: () -> Unit) {
+private fun SettingsSheet(import: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val prefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
@@ -251,6 +250,14 @@ private fun SettingsSheet(close: () -> Unit) {
                     prefs.edit { putString("theme", id) }
                     activity?.recreate()
                 }, { Text(name) }, shape = CircleShape)
+            }
+            SectionTitle("Import", null, Modifier.padding(top = 20.dp, bottom = 4.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = import).padding(vertical = 14.dp),
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+            ) {
+                Glyph(R.drawable.ic_import, null, size = 20.dp)
+                Text("Importuj z Joplin", style = MaterialTheme.typography.bodyLarge)
             }
             SectionTitle("O aplikacji", null, Modifier.padding(top = 20.dp, bottom = 8.dp))
             Text("Karteczki, wersja $version")
@@ -332,7 +339,7 @@ private fun SelectionBar(
             Text("${notes.size}", Modifier.weight(1f).semantics { contentDescription = "Zaznaczone: ${notes.size}" }, style = MaterialTheme.typography.titleLarge)
             IconButton(all) { Glyph(R.drawable.ic_check_check, "Zaznacz wszystkie") }
             IconButton({ pin(!pinned) }) { Glyph(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, if (pinned) "Odepnij" else "Przypnij") }
-            IconButton(label) { Glyph(R.drawable.ic_hash, "Etykieta") }
+            IconButton(label) { Glyph(R.drawable.ic_hash, "Etykiety") }
             IconButton({ archive(!archived) }) {
                 Glyph(if (archived) R.drawable.ic_archive_restore else R.drawable.ic_archive, if (archived) "Przywróć z archiwum" else "Archiwizuj")
             }
@@ -425,7 +432,9 @@ private fun Card(repo: Repo, note: Note, chosen: Boolean, open: (String) -> Unit
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 CardBody(note.content, t)
-                if (note.label.isNotEmpty()) LabelChip(note.label, t, Modifier.padding(top = 4.dp))
+                if (note.labels.isNotEmpty()) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+                    for (l in note.labels) LabelChip(l, t)
+                }
                 if (note.reminder.isNotEmpty()) ReminderChip(note.reminder, t)
                 val info = listOfNotNull("Archiwum".takeIf { note.archived }, "Tylko odczyt".takeIf { note.readonly })
                 if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = t.muted)

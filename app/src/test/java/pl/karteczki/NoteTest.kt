@@ -28,9 +28,22 @@ class NoteTest {
             Note(content = "# Zakupy: mleko?\n- [ ] x", archived = true),
             Note(title = "Archiwumy", label = "Archiwumy"),
             Note(title = "x", color = "blue"),
+            Note(title = "x", content = "a", color = "blue", label = "Dom", reminder = "2026-11-10T18:00", extra = listOf("Ważne", "Praca/Projekt A")),
+            Note(title = "x", content = "a", extra = listOf("bez folderu")),
             Note(title = "x", content = "a", color = "blue", reminder = "2026-11-10T18:00 weekly"),
             Note(title = "x", content = "a\n<!-- komentarz -->", reminder = "2026-11-10T18:00"),
         )) assertEquals(n.toString(), true, roundTrip(n).sameAs(n))
+    }
+
+    @Test fun `kilka etykiet, a folder zmienia sie tylko z koniecznosci`() {
+        val n = Note(label = "Dom")
+        val two = n.withLabels(listOf("Ważne", "Dom", "a|b -->"))
+        assertEquals("Dom" to listOf("Ważne", "a b --"), two.label to two.extra)
+        assertEquals("Ważne" to listOf("a b --"), two.withLabels(two.labels - "Dom").let { it.label to it.extra })
+        assertEquals(emptyList<String>(), two.withLabels(emptyList()).labels)
+        // Inny program przeniósł plik do folderu, który był dodatkową etykietą; edytor Nextcloud dopisał "\"
+        val moved = noteFromJson(JSONObject().put("id", 1).put("category", "Ważne").put("content", "x\n\n\\<!-- labels:Ważne|do\\_kupienia -->"))
+        assertEquals("x" to listOf("Ważne", "do_kupienia"), moved.content to moved.labels)
     }
 
     @Test fun `tytul z pierwszej linii`() {

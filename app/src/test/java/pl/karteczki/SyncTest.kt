@@ -223,6 +223,27 @@ class SyncTest(private val real: Boolean) {
         assertEquals(setOf("Dom" to "tekst a", "Dom" to "tekst b", "Dom" to "tekst c"), remote().map { it.getString("category") to it.getString("content") }.toSet())
     }
 
+    @Test fun `druga etykieta nie przenosi pliku i wraca z serwera`() {
+        val id = remoteCreate("tekst")
+        call("PUT", "/$id", JSONObject().put("category", "Dom"))
+        sync()
+        val before = local()
+        repo.organize(before.map { it.withLabels(it.labels + "Ważne") })
+        sync()
+        assertEquals("Dom" to "tekst\n\n<!-- labels:Ważne -->", remote().single().let { it.getString("category") to it.getString("content") })
+        remoteEdit(id, "nowy\n\n<!-- labels:Ważne|Praca -->")
+        sync()
+        assertEquals(listOf("Dom", "Ważne", "Praca"), local().single().labels)
+        save(local().single().let { it.withLabels(it.labels - "Dom") })
+        sync()
+        assertEquals("Ważne" to "nowy\n\n<!-- labels:Praca -->", remote().single().let { it.getString("category") to it.getString("content") })
+        assertEquals(id, remote().single().getLong("id"))
+        repo.organize(before) // "Cofnij"
+        sync()
+        assertEquals("Dom" to "nowy", remote().single().let { it.getString("category") to it.getString("content") })
+        assertEquals(0, local().single().dirty)
+    }
+
     @Test fun `cofniete usuniecie i konflikt zachowuja zdjecia`() {
         val bytes = ByteArray(1000) { it.toByte() }
         addPicture(Note(title = "Foto"), bytes)

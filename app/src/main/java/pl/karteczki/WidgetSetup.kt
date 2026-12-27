@@ -51,7 +51,7 @@ class WidgetSetupActivity : ThemedActivity() {
 fun WidgetSetup(notes: List<Note>, single: Boolean, pick: (String) -> Unit) {
     val options = if (single) notes.sortedBy { it.archived }.map { Triple("note:${it.id}", it.title.ifEmpty { deriveTitle(it.content) }, R.drawable.ic_notebook_pen) }
     else listOf(Triple("", "Wszystkie notatki", R.drawable.ic_notebook_pen), Triple("pinned", "Przypięte", R.drawable.ic_pin)) +
-        notes.map { it.label }.filter { it.isNotEmpty() }.distinct().sorted().map { Triple("label:$it", it, R.drawable.ic_hash) }
+        notes.labels().map { Triple("label:$it", it, R.drawable.ic_hash) }
     Surface(color = MaterialTheme.colorScheme.background) {
         LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(20.dp)) {
             item {

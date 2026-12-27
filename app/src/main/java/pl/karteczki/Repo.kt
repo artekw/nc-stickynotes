@@ -30,7 +30,7 @@ class Import(val running: Boolean, val text: String)
 /** Lokalna baza jest źródłem prawdy dla UI; sync() uzgadnia ją z Nextcloud. */
 class Repo(
     context: Context, private val onEdit: () -> Unit = {}, private val onChange: (List<Note>) -> Unit = {},
-) : SQLiteOpenHelper(context, "notes.db", null, 2) {
+) : SQLiteOpenHelper(context, "notes.db", null, 3) {
     val images = Images(context)
 
     // "id notatki/local:…" -> ścieżka na serwerze; otwarty edytor może jeszcze używać nazwy lokalnej
@@ -60,11 +60,13 @@ class Repo(
         """CREATE TABLE notes(id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, color TEXT NOT NULL,
         label TEXT NOT NULL, archived INTEGER NOT NULL, favorite INTEGER NOT NULL, modified INTEGER NOT NULL,
         readonly INTEGER NOT NULL, remote_id INTEGER UNIQUE, etag TEXT NOT NULL, dirty INTEGER NOT NULL, deleted INTEGER NOT NULL,
-        reminder TEXT NOT NULL DEFAULT '')"""
+        reminder TEXT NOT NULL DEFAULT '', labels TEXT NOT NULL DEFAULT '')"""
     )
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) =
-        db.execSQL("ALTER TABLE notes ADD COLUMN reminder TEXT NOT NULL DEFAULT ''") // 1 -> 2
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) db.execSQL("ALTER TABLE notes ADD COLUMN reminder TEXT NOT NULL DEFAULT ''")
+        if (old < 3) db.execSQL("ALTER TABLE notes ADD COLUMN labels TEXT NOT NULL DEFAULT ''") // etykiety poza folderem
+    }
 
     // --- SQL (tylko na wątku bazy) ---
 
@@ -87,19 +89,20 @@ class Repo(
 
     private fun Cursor.note() = Note(
         getString(0), getString(1), getString(2), getString(3), getString(4), getInt(5) == 1, getInt(6) == 1, getLong(7),
-        getInt(8) == 1, if (isNull(9)) null else getLong(9), getString(10), getInt(11), getInt(12) == 1, getString(13),
+        getInt(8) == 1, if (isNull(9)) null else getLong(9), getString(10), getInt(11), getInt(12) == 1, getString(13), splitLabels(getString(14)),
     )
 
     private fun insert(n: Note) = exec(
-        "INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?)",
+        "INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
         n.id, n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.readonly, n.remoteId, n.etag, n.dirty, n.reminder,
+        joinLabels(n.extra),
     )
 
     /** Nadpisuje wiersz stanem z serwera, o ile użytkownik nie zmienił go od wersji [dirty]. */
     private fun overwrite(id: String, s: Note, dirty: Int) = exec(
-        """UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,readonly=?,remote_id=?,etag=?,reminder=?,dirty=0
+        """UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,readonly=?,remote_id=?,etag=?,reminder=?,labels=?,dirty=0
         WHERE id=? AND dirty=? AND deleted=0""",
-        s.title, s.content, s.color, s.label, s.archived, s.favorite, s.modified, s.readonly, s.remoteId, s.etag, s.reminder, id, dirty,
+        s.title, s.content, s.color, s.label, s.archived, s.favorite, s.modified, s.readonly, s.remoteId, s.etag, s.reminder, joinLabels(s.extra), id, dirty,
     )
 
     // ponytail: po każdej zmianie czytamy całą tabelę; przy tysiącach notatek zamienić na zapytania per widok
@@ -132,8 +135,8 @@ class Repo(
     /** Zapisuje pola użytkownika. Cofa też usunięcie, nawet jeśli zdążyło się zsynchronizować. */
     fun save(n: Note) = edit {
         val updated = exec(
-            "UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,reminder=?,dirty=dirty+1,deleted=0 WHERE id=?",
-            n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.reminder, n.id,
+            "UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,reminder=?,labels=?,dirty=dirty+1,deleted=0 WHERE id=?",
+            n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.reminder, joinLabels(n.extra), n.id,
         )
         if (updated == 0 && (n.title + n.content).isNotBlank()) {
             insert(n.copy(readonly = false, remoteId = null, etag = "", dirty = 1))
@@ -145,7 +148,7 @@ class Repo(
         writableDatabase.transaction {
             for (n in notes) {
                 val updated = exec(
-                    "UPDATE notes SET label=?,archived=?,favorite=?,dirty=dirty+1,deleted=0 WHERE id=?", n.label, n.archived, n.favorite, n.id,
+                    "UPDATE notes SET label=?,labels=?,archived=?,favorite=?,dirty=dirty+1,deleted=0 WHERE id=?", n.label, joinLabels(n.extra), n.archived, n.favorite, n.id,
                 )
                 if (updated == 0) insert(n.copy(remoteId = null, etag = "", dirty = 1)) // usunięcie zdążyło się zsynchronizować
             }

@@ -34,6 +34,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -61,6 +63,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.coerceIn
@@ -352,14 +355,17 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
                     if (!note.readonly) IconButton({ state = note.copy(reminder = "") }, Modifier.size(32.dp)) { Glyph(R.drawable.ic_x, "Usuń przypomnienie", t.muted, 14.dp) }
                 }
                 if (!note.readonly) {
-                    if (note.label.isEmpty()) Row(
-                        Modifier.clip(CircleShape).clickable { labelDialog = true }.padding(vertical = 10.dp).padding(end = 12.dp),
-                        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-                    ) {
-                        Glyph(R.drawable.ic_plus, null, t.muted, 16.dp)
-                        Text("Dodaj etykietę", color = t.muted, style = MaterialTheme.typography.bodyMedium)
-                    } else LabelChip(note.label, t, Modifier.clip(CircleShape).clickable(onClickLabel = "Zmień etykietę") { labelDialog = true }) {
-                        IconButton({ state = note.copy(label = "") }, Modifier.size(32.dp)) { Glyph(R.drawable.ic_x, "Usuń etykietę", t.muted, 14.dp) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        for (l in note.labels) LabelChip(l, t, Modifier.clip(CircleShape).clickable(onClickLabel = "Zmień etykiety") { labelDialog = true }) {
+                            IconButton({ state = note.withLabels(note.labels - l) }, Modifier.size(32.dp)) { Glyph(R.drawable.ic_x, "Usuń etykietę $l", t.muted, 14.dp) }
+                        }
+                        Row(
+                            Modifier.clip(CircleShape).clickable { labelDialog = true }.padding(vertical = 10.dp).padding(end = 12.dp),
+                            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+                        ) {
+                            Glyph(R.drawable.ic_plus, null, t.muted, 16.dp)
+                            Text("Dodaj etykietę", color = t.muted, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
                 val pictures = remember(note.content, tail) { images(note.content + tail) }
@@ -449,7 +455,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
     if (colorSheet) ColorSheet(note.color, { colorSheet = false }) { state = note.copy(color = it) }
     if (reminderSheet) ReminderSheet(note.reminder, { reminderSheet = false }) { state = note.copy(reminder = it) }
     viewed?.let { Viewer(repo, note.remoteId, it, t) { viewed = null } }
-    if (labelDialog) LabelDialog(repo, note.label, { labelDialog = false }) { state = note.copy(label = it) }
+    if (labelDialog) LabelDialog(repo, listOf(note), { labelDialog = false }) { change -> state = change(note) }
 }
 
 @Composable
@@ -704,23 +710,52 @@ private fun day(seconds: Long): String {
     return if (date == LocalDate.now()) "dziś" else DateUtils.formatDateTime(LocalContext.current, seconds * 1000, DateUtils.FORMAT_SHOW_DATE)
 }
 
+/** Etykiety jednej lub wielu notatek; [apply] dostaje zmianę, która nie rusza etykiet nietkniętych w oknie. */
 @Composable
-fun LabelDialog(repo: Repo, current: String, close: () -> Unit, pick: (String) -> Unit) {
-    var text by remember { mutableStateOf(current) }
-    val known = remember { repo.notes.value.orEmpty().map { it.label }.filter { it.isNotEmpty() }.distinct().sorted() }
+fun LabelDialog(repo: Repo, notes: List<Note>, close: () -> Unit, apply: ((Note) -> Note) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var changes by remember { mutableStateOf(emptyMap<String, Boolean>()) } // w kolejności stuknięć: pierwsza może zostać folderem
+    var known by remember { mutableStateOf((repo.notes.value.orEmpty() + notes).labels()) }
+
+    fun add() {
+        val typed = cleanLabel(text)
+        text = ""
+        if (typed.isEmpty()) return
+        val name = known.find { it.equals(typed, ignoreCase = true) } ?: typed.also { known = listOf(it) + known }
+        changes = changes - name + (name to true)
+    }
+    fun changed(n: Note) = n.withLabels(n.labels.filter { changes[it] != false } + changes.filterValues { it }.keys)
+
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Etykieta") },
+        title = { Text("Etykiety") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Nazwa") },
-                    supportingText = { Text("Etykieta to folder w Nextcloud. Pusta = bez etykiety.") })
-                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    for (l in known) FilterChip(l == text, { text = l }, { Text(l) })
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nowa etykieta") },
+                    trailingIcon = { if (text.isNotBlank()) IconButton(::add) { Glyph(R.drawable.ic_plus, "Dodaj") } },
+                    keyboardActions = KeyboardActions { add() })
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    for (l in known) key(l) {
+                        val on = changes[l] ?: notes.all { l in it.labels }
+                        val mixed = l !in changes && !on && notes.any { l in it.labels }
+                        val state = if (on) ToggleableState.On else if (mixed) ToggleableState.Indeterminate else ToggleableState.Off
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).triStateToggleable(state, role = Role.Checkbox) { changes = changes - l + (l to !on) }.padding(vertical = 10.dp),
+                            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                        ) {
+                            TriStateCheckbox(state, null)
+                            Text(l, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                 }
+                val folder = notes.singleOrNull()?.let { changed(it).label }
+                Text(
+                    if (folder.isNullOrEmpty()) "Pierwsza etykieta notatki to jej folder w Nextcloud." else "Folder w Nextcloud: $folder",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
             }
         },
-        confirmButton = { TextButton({ pick(text.trim().trim('/')); close() }) { Text("Zapisz") } },
+        confirmButton = { TextButton({ add(); if (changes.isNotEmpty()) apply(::changed); close() }) { Text("Zapisz") } },
         dismissButton = { TextButton(close) { Text("Anuluj") } },
     )
 }
