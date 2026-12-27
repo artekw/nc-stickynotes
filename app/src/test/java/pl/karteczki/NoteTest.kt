@@ -106,6 +106,13 @@ class NoteTest {
         Repo(app).use { repo -> assertEquals(old, runBlocking { repo.open("a") }) }
     }
 
+    @Test @Config(qualifiers = "pl") fun sortowanie() {
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("pl"))
+        val notes = listOf(Note("1", "Żaba", modified = 1), Note("2", "", "- [ ] ćma", modified = 3), Note("3", "czapla", modified = 2), Note("4", "Dudek", modified = 4))
+        fun ids(sort: String) = notes.sortedAs(sort).joinToString("") { it.id }
+        assertEquals(listOf("4231", "1324", "3241", "1423"), SORTS.map { ids(it.first) })
+    }
+
     @Test fun `blok zdjec`() {
         for (s in listOf("a\n\n![](x.jpg)", "![](x.jpg)\n![b](y.jpg)\n", "a ![](x.jpg)", "![](x.jpg)\ntekst", "", "a\n")) {
             val (body, tail) = splitImages(s)

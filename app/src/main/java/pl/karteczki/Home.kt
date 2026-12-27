@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -113,6 +115,9 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     var archive by rememberSaveable { mutableStateOf(false) }
     var label by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    var sort by remember { mutableStateOf(prefs.getString("sort", "")!!) }
+    var selected by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var labelDialog by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) } // przetrwa odtworzenie okna po zmianie motywu
     var importDialog by rememberSaveable { mutableStateOf(false) }
     var accountDialog by rememberSaveable { mutableStateOf(false) }
@@ -120,6 +125,7 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     fun show(inArchive: Boolean, ofLabel: String?) {
         archive = inArchive
         label = ofLabel
+        selected = emptySet()
         scope.launch { drawer.close() }
     }
 
@@ -129,6 +135,31 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
         label = null
     }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+
+    val sorted = remember(all, sort) { all.orEmpty().sortedAs(sort) }
+    val visible = sorted.filter { n ->
+        (label == null || n.label == label) &&
+            // jak w Keep: szukanie obejmuje też archiwum
+            (if (query.isBlank()) n.archived == archive
+            else listOf(n.title, n.content, n.label).any { it.contains(query.trim(), ignoreCase = true) })
+    }
+    val chosen = visible.filter { it.id in selected } // tylko widoczne: akcja nie może ruszyć notatek ukrytych przez wyszukiwanie
+    BackHandler(chosen.isNotEmpty()) { selected = emptySet() }
+
+    /** Notatki tylko do odczytu można jedynie przypinać. */
+    fun act(message: String, pinning: Boolean = false, action: (List<Note>) -> Unit) {
+        val notes = chosen.filter { pinning || !it.readonly }
+        val skipped = chosen.size - notes.size
+        if (notes.isNotEmpty()) action(notes)
+        selected = emptySet()
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val text = "$message: ${notes.size}" + if (skipped > 0) ". Tylko do odczytu, pominięte: $skipped" else ""
+            if (snackbar.showSnackbar(text, "Cofnij".takeIf { notes.isNotEmpty() }, duration = SnackbarDuration.Short)
+                == SnackbarResult.ActionPerformed
+            ) repo.organize(notes)
+        }
+    }
 
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet {
@@ -159,17 +190,16 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
         }
     }) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            val visible = all.orEmpty().filter { n ->
-                (label == null || n.label == label) &&
-                    // jak w Keep: szukanie obejmuje też archiwum
-                    (if (query.isBlank()) n.archived == archive
-                    else listOf(n.title, n.content, n.label).any { it.contains(query.trim(), ignoreCase = true) })
-            }
             PullToRefreshBox(syncing, {
                 if (account == null) accountDialog = true else scope.launch { repo.sync() }
             }, Modifier.fillMaxSize()) {
-                Grid(repo, visible, grid, { open(it, "") }) {
-                    Header(label ?: if (archive) "Archiwum" else "Notatki", grid, { scope.launch { drawer.open() } }) {
+                Grid(repo, visible, grid, chosen.mapTo(HashSet()) { it.id }, { id ->
+                    if (chosen.isEmpty()) open(id, "") else selected = if (id in selected) selected - id else selected + id
+                }, { selected = selected + it }) {
+                    Header(label ?: if (archive) "Archiwum" else "Notatki", grid, sort, {
+                        sort = it
+                        prefs.edit { putString("sort", it) }
+                    }, { scope.launch { drawer.open() } }) {
                         grid = !grid
                         prefs.edit { putBoolean("grid", grid) }
                     }
@@ -185,6 +215,12 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                     )
                 }
             }
+            if (chosen.isNotEmpty()) SelectionBar(chosen, { selected = emptySet() }, { selected = visible.mapTo(HashSet()) { it.id } },
+                pin = { pin -> act(if (pin) "Przypięto" else "Odpięto", true) { l -> repo.organize(l.map { it.copy(favorite = pin) }) } },
+                archive = { to -> act(if (to) "Zarchiwizowano" else "Przywrócono") { l -> repo.organize(l.map { it.copy(archived = to) }) } },
+                label = { labelDialog = true },
+                delete = { act("Usunięto") { l -> repo.delete(l.map { it.id }) } },
+            )
             Column(Modifier.align(Alignment.BottomCenter)) {
                 SnackbarHost(snackbar)
                 BottomBar(query, { query = it }) { open(UUID.randomUUID().toString(), label.orEmpty()) }
@@ -192,6 +228,9 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
         }
     }
     if (accountDialog) AccountDialog(repo, account) { accountDialog = false }
+    if (labelDialog && chosen.isNotEmpty()) LabelDialog(repo, chosen.map { it.label }.distinct().singleOrNull().orEmpty(), { labelDialog = false }) { new ->
+        act("Zmieniono etykietę") { l -> repo.organize(l.map { it.copy(label = new) }) }
+    }
     if (settings) SettingsSheet { settings = false }
     ImportDialog(repo, importDialog) { importDialog = false }
 }
@@ -257,7 +296,7 @@ private fun DrawerItem(text: String, icon: Int, selected: Boolean, tint: Color =
     NavigationDrawerItem({ Text(text) }, selected, click, icon = { Glyph(icon, null, tint, 20.dp) }, shape = RoundedCornerShape(14.dp))
 
 @Composable
-private fun Header(title: String, grid: Boolean, menu: () -> Unit, toggle: () -> Unit) {
+private fun Header(title: String, grid: Boolean, sort: String, setSort: (String) -> Unit, menu: () -> Unit, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f, fill = false).semantics { heading() }, MaterialTheme.colorScheme.onBackground,
@@ -268,7 +307,37 @@ private fun Header(title: String, grid: Boolean, menu: () -> Unit, toggle: () ->
                 }
             }
         }
+        var open by remember { mutableStateOf(false) }
+        Box {
+            IconButton({ open = true }) { Glyph(R.drawable.ic_arrow_up_down, "Sortowanie") }
+            DropdownMenu(open, { open = false }) {
+                for ((id, name) in SORTS) DropdownMenuItem({ Text(name) }, { open = false; setSort(id) }, Modifier.semantics { selected = sort == id },
+                    trailingIcon = { if (sort == id) Glyph(R.drawable.ic_check, null, size = 18.dp) })
+            }
+        }
         IconButton(toggle) { Glyph(if (grid) R.drawable.ic_layout_grid else R.drawable.ic_rows_3, if (grid) "Pokaż jako listę" else "Pokaż jako siatkę") }
+    }
+}
+
+/** Zasłania nagłówek; przycisk przypinania odpina dopiero, gdy wszystkie są przypięte. */
+@Composable
+private fun SelectionBar(
+    notes: List<Note>, clear: () -> Unit, all: () -> Unit, pin: (Boolean) -> Unit, archive: (Boolean) -> Unit, label: () -> Unit, delete: () -> Unit,
+) {
+    val pinned = notes.all { it.favorite }
+    val archived = notes.all { it.archived }
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
+        Row(Modifier.statusBarsPadding().padding(4.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(clear) { Glyph(R.drawable.ic_x, "Anuluj zaznaczenie") }
+            Text("${notes.size}", Modifier.weight(1f).semantics { contentDescription = "Zaznaczone: ${notes.size}" }, style = MaterialTheme.typography.titleLarge)
+            IconButton(all) { Glyph(R.drawable.ic_check_check, "Zaznacz wszystkie") }
+            IconButton({ pin(!pinned) }) { Glyph(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, if (pinned) "Odepnij" else "Przypnij") }
+            IconButton(label) { Glyph(R.drawable.ic_hash, "Etykieta") }
+            IconButton({ archive(!archived) }) {
+                Glyph(if (archived) R.drawable.ic_archive_restore else R.drawable.ic_archive, if (archived) "Przywróć z archiwum" else "Archiwizuj")
+            }
+            IconButton(delete) { Glyph(R.drawable.ic_trash_2, "Usuń") }
+        }
     }
 }
 
@@ -312,7 +381,9 @@ private fun SectionTitle(title: String, count: Int?, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun Grid(repo: Repo, notes: List<Note>, grid: Boolean, open: (String) -> Unit, header: @Composable () -> Unit) {
+private fun Grid(
+    repo: Repo, notes: List<Note>, grid: Boolean, selected: Set<String>, open: (String) -> Unit, select: (String) -> Unit, header: @Composable () -> Unit,
+) {
     val (pinned, others) = notes.partition { it.favorite }
     LazyVerticalStaggeredGrid(
         if (grid) StaggeredGridCells.Adaptive(150.dp) else StaggeredGridCells.Fixed(1), Modifier.fillMaxSize(),
@@ -320,24 +391,33 @@ private fun Grid(repo: Repo, notes: List<Note>, grid: Boolean, open: (String) ->
         verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item("header", span = StaggeredGridItemSpan.FullLine) { Column { header() } }
-        section(repo, "Przypięte".takeIf { pinned.isNotEmpty() }, pinned, R.drawable.ic_pin, open)
-        section(repo, "Pozostałe".takeIf { pinned.isNotEmpty() && others.isNotEmpty() }, others, null, open)
+        section(repo, "Przypięte".takeIf { pinned.isNotEmpty() }, pinned, R.drawable.ic_pin, selected, open, select)
+        section(repo, "Pozostałe".takeIf { pinned.isNotEmpty() && others.isNotEmpty() }, others, null, selected, open, select)
     }
 }
 
-private fun LazyStaggeredGridScope.section(repo: Repo, title: String?, notes: List<Note>, icon: Int?, open: (String) -> Unit) {
+private fun LazyStaggeredGridScope.section(
+    repo: Repo, title: String?, notes: List<Note>, icon: Int?, selected: Set<String>, open: (String) -> Unit, select: (String) -> Unit,
+) {
     if (title != null) item(title, span = StaggeredGridItemSpan.FullLine) {
         SectionTitle(title, notes.size, Modifier.padding(12.dp, 8.dp, 0.dp, 0.dp), icon)
     }
-    items(notes, { it.id }) { Card(repo, it, open) }
+    items(notes, { it.id }) { Card(repo, it, it.id in selected, open, select) }
 }
 
 @Composable
-private fun Card(repo: Repo, note: Note, open: (String) -> Unit) {
+private fun Card(repo: Repo, note: Note, chosen: Boolean, open: (String) -> Unit, select: (String) -> Unit) {
     val t = tones(note.color)
-    Surface({ open(note.id) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, t.border), shadowElevation = 1.dp) {
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        Modifier.fillMaxWidth(), shape, border = if (chosen) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, t.border),
+        shadowElevation = 1.dp,
+    ) {
         val cover = remember(note.content) { images(note.content).firstOrNull() }
-        Column(Modifier.noteBackground(t, 48.dp)) {
+        Column(
+            Modifier.noteBackground(t, 48.dp).semantics { if (chosen) selected = true }
+                .combinedClickable(onLongClickLabel = "Zaznacz", onLongClick = { select(note.id) }) { open(note.id) },
+        ) {
             if (cover != null) Picture(repo, note.remoteId, cover, 800, Modifier.fillMaxWidth().height(140.dp), t)
             Column(Modifier.padding(14.dp), Arrangement.spacedBy(6.dp)) {
                 val title = remember(note) { note.cardTitle() }

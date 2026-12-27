@@ -614,7 +614,7 @@ private fun day(seconds: Long): String {
 }
 
 @Composable
-private fun LabelDialog(repo: Repo, current: String, close: () -> Unit, pick: (String) -> Unit) {
+fun LabelDialog(repo: Repo, current: String, close: () -> Unit, pick: (String) -> Unit) {
     var text by remember { mutableStateOf(current) }
     val known = remember { repo.notes.value.orEmpty().map { it.label }.filter { it.isNotEmpty() }.distinct().sorted() }
     AlertDialog(

@@ -140,6 +140,22 @@ class Repo(
         }
     }
 
+    /** Zmiana wielu notatek naraz i jej cofnięcie. Nie rusza treści, więc nie nadpisze tego, co właśnie przyszło z serwera. */
+    fun organize(notes: List<Note>) = edit {
+        writableDatabase.transaction {
+            for (n in notes) {
+                val updated = exec(
+                    "UPDATE notes SET label=?,archived=?,favorite=?,dirty=dirty+1,deleted=0 WHERE id=?", n.label, n.archived, n.favorite, n.id,
+                )
+                if (updated == 0) insert(n.copy(remoteId = null, etag = "", dirty = 1)) // usunięcie zdążyło się zsynchronizować
+            }
+        }
+    }
+
+    fun delete(ids: Collection<String>) = edit {
+        writableDatabase.transaction { for (id in ids) exec("UPDATE notes SET deleted=1 WHERE id=?", id) }
+    }
+
     /** Odhaczenie z widżetu; [raw] pilnuje, by nieaktualny widżet nie trafił w inną linię. */
     suspend fun toggleItem(id: String, index: Int, raw: String) = edit {
         val n = select("id=? AND deleted=0 AND readonly=0", id).firstOrNull() ?: return@edit
@@ -180,7 +196,7 @@ class Repo(
         }
     }
 
-    fun delete(id: String) = edit { exec("UPDATE notes SET deleted=1 WHERE id=?", id) }
+    fun delete(id: String) = delete(listOf(id))
 
     /** Dopóki notatka jest otwarta, pobieranie jej nie podmienia; zmiana z serwera wyjdzie jako konflikt, nie nadpisanie. */
     suspend fun open(id: String): Note? = withContext(db) {

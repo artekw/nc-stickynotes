@@ -6,14 +6,18 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.Looper
 import android.view.View
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
@@ -44,6 +48,11 @@ class UiTest {
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         ui.runOnUiThread { view.draw(Canvas(bitmap)) }
         File("build/screenshots").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun pump(frames: Int = 60) = repeat(frames) {
+        ui.mainClock.advanceTimeByFrame()
+        repeat(30) { Shadows.shadowOf(Looper.getMainLooper()).runOneTask() }
     }
 
     private fun waitForNotes(check: (List<Note>) -> Boolean) = ui.waitUntil(5000) { repo.notes.value?.let(check) == true }
@@ -151,6 +160,56 @@ class UiTest {
         ui.onNodeWithText("Szarlotka").assertIsDisplayed()
         ui.onNodeWithText("Oddaj książkę").assertIsDisplayed()
         shot("po-imporcie")
+    }
+
+    @Test fun `zaznaczanie i sortowanie`() {
+        for ((i, t) in listOf("Banan", "Ananas", "Cytryna").withIndex()) repo.save(Note(title = t, content = "x", modified = 100L + i))
+        repo.save(Note(title = "Cudza", content = "x", modified = 1))
+        waitForNotes { it.size == 4 }
+        fun top(t: String) = ui.onNodeWithText(t).fetchSemanticsNode().positionInRoot.let { it.y * 10 + it.x }
+        assertTrue(top("Cytryna") < top("Ananas") && top("Ananas") < top("Banan"))
+        ui.onNodeWithContentDescription("Sortowanie").performClick()
+        ui.onNodeWithText("Tytuł A–Z").performClick()
+        ui.waitForIdle()
+        assertTrue(top("Ananas") < top("Banan") && top("Banan") < top("Cudza") && top("Cudza") < top("Cytryna"))
+
+        ui.onNodeWithText("Banan").performTouchInput { longClick() }
+        ui.onNodeWithText("Cytryna").performClick()
+        ui.onNodeWithContentDescription("Zaznaczone: 2").assertIsDisplayed()
+        shot("zaznaczanie")
+        ui.onNodeWithText("Cytryna").performClick()
+        ui.onNodeWithContentDescription("Zaznaczone: 1").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Zaznacz wszystkie").performClick()
+        ui.onNodeWithContentDescription("Przypnij").performClick()
+        waitForNotes { l -> l.all { it.favorite } }
+        ui.onNodeWithContentDescription("Zaznaczone: 4").assertDoesNotExist()
+
+        ui.onNodeWithText("Ananas").performTouchInput { longClick() }
+        ui.onNodeWithText("Banan").performClick()
+        // Przy tym oknie automatyczne waitForIdle nigdy się nie kończy, choć aplikacja nic już nie przelicza.
+        ui.mainClock.autoAdvance = false
+        ui.onNodeWithContentDescription("Etykieta").performClick()
+        pump()
+        ui.onNodeWithText("Nazwa").performTextInput("Owoce")
+        pump()
+        var changes = 0
+        val observer = Snapshot.registerApplyObserver { _, _ -> changes++ }
+        pump(20)
+        observer.dispose()
+        assertTrue("okno w kółko się przelicza: $changes", changes < 5) // najwyżej miganie kursora
+        ui.onNodeWithText("Zapisz").performClick()
+        pump()
+        ui.mainClock.autoAdvance = true
+        waitForNotes { l -> l.filter { it.label == "Owoce" }.map { it.title }.toSet() == setOf("Ananas", "Banan") }
+
+        ui.onNodeWithText("Ananas").performTouchInput { longClick() }
+        ui.onNodeWithText("Banan").performClick()
+        ui.onNodeWithContentDescription("Usuń").performClick()
+        waitForNotes { it.size == 2 }
+        ui.onNodeWithText("Usunięto: 2").assertIsDisplayed()
+        ui.onNodeWithText("Cofnij").performClick()
+        waitForNotes { l -> l.size == 4 && l.count { it.label == "Owoce" } == 2 }
+        shot("sortowanie")
     }
 
     @Test fun ekrany() {

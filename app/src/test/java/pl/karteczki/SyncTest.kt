@@ -207,6 +207,22 @@ class SyncTest(private val real: Boolean) {
         assertEquals(3, remote().size)
     }
 
+    @Test fun `zmiany wielu notatek naraz i ich cofniecie`() {
+        for (t in listOf("a", "b", "c")) save(Note(title = t, content = "tekst $t", label = "Dom"))
+        sync()
+        val before = local()
+        repo.organize(before.map { it.copy(label = "Praca", archived = true, content = "stara treść z ekranu") })
+        sync()
+        assertEquals(setOf("Archiwum/Praca"), remote().map { it.getString("category") }.toSet())
+        assertEquals(setOf("tekst a", "tekst b", "tekst c"), remote().map { it.getString("content") }.toSet())
+        repo.delete(before.map { it.id })
+        sync()
+        assertEquals(0, remote().size)
+        repo.organize(before) // "Cofnij" po synchronizacji
+        sync()
+        assertEquals(setOf("Dom" to "tekst a", "Dom" to "tekst b", "Dom" to "tekst c"), remote().map { it.getString("category") to it.getString("content") }.toSet())
+    }
+
     @Test fun `cofniete usuniecie i konflikt zachowuja zdjecia`() {
         val bytes = ByteArray(1000) { it.toByte() }
         addPicture(Note(title = "Foto"), bytes)

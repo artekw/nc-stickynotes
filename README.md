@@ -12,6 +12,7 @@ Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Next
 ## Funkcje
 
 - **Notatki i listy zadań** z kolorami, wzorami tła, etykietami, przypinaniem, archiwum i wyszukiwaniem
+- **Zaznaczanie wielu notatek** przytrzymaniem karty i **sortowanie** według daty edycji lub tytułu
 - **Formatowanie Markdown na żywo**: znaczniki widać tylko w linii, którą piszesz
 - **Pasek formatowania** z cofaniem i ponawianiem zmian
 - **Zdjęcia** z aparatu, galerii i przez „Udostępnij”

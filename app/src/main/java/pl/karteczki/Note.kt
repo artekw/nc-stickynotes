@@ -1,6 +1,7 @@
 package pl.karteczki
 
 import org.json.JSONObject
+import java.text.Collator
 import java.util.UUID
 
 data class Note(
@@ -78,6 +79,17 @@ fun deriveTitle(content: String): String =
         Line.parse(line).text.replace(IMAGE, "").replace(Regex("""^\s*(#+|[-*+]|>)\s+"""), "")
             .replace(Regex("""[*|/\\:"<>?`]"""), "").trim().trimStart('.').take(100).trim()
     }.firstOrNull { it.isNotEmpty() } ?: "Notatka"
+
+// API Notes nie podaje daty utworzenia, więc nie ma sortowania według niej.
+val SORTS = listOf("" to "Ostatnio edytowane", "oldest" to "Najdawniej edytowane", "az" to "Tytuł A–Z", "za" to "Tytuł Z–A")
+
+fun List<Note>.sortedAs(sort: String): List<Note> {
+    if (sort == "oldest") return sortedBy { it.modified }
+    if (sort != "az" && sort != "za") return sortedByDescending { it.modified }
+    val collator = Collator.getInstance() // polska kolejność: a, ą, b…
+    val byTitle = map { collator.getCollationKey(it.title.ifEmpty { deriveTitle(it.content) }) to it }.sortedBy { it.first }.map { it.second }
+    return if (sort == "az") byTitle else byTitle.asReversed()
+}
 
 /** Karty chowają odhaczone pozycje, więc notatka zaczynająca się od takiej potrzebuje nagłówka. */
 fun Note.cardTitle() = title.ifEmpty {
