@@ -127,6 +127,7 @@
     <string name="error_login">Nextcloud rejected the login — please log in again</string>
     <string name="error_no_api">API not found — check the address and that the Notes app is installed in Nextcloud</string>
     <string name="error_locked">The note file is locked on the server — will try again later</string>
+    <string name="error_note_locked">“%s” is locked in Nextcloud, probably open in a browser. Your change is safe on the phone and will be sent later.</string>
     <string name="error_maintenance">Nextcloud is in maintenance mode</string>
     <string name="error_storage">Nextcloud is out of storage</string>
     <string name="error_response">The server returned an unexpected response</string>

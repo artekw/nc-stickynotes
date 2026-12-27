@@ -2,6 +2,7 @@ package pl.karteczki
 
 import org.json.JSONObject
 import java.text.Collator
+import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
 
@@ -65,6 +66,7 @@ fun Note.sameAs(o: Note) = title == o.title && content == o.content && color == 
 
 fun Note.toJson(): JSONObject = JSONObject().put("favorite", favorite).also {
     if (readonly) return@also // serwer przyjmuje tu tylko "favorite"
+    val title = nfc(title)
     it.put("title", if (cleanTitle(title).isEmpty()) deriveTitle(content) else title)
     // Tytuł jest na serwerze nazwą pliku. Gdy ta go zniekształci albo nie odróżni od wziętego z treści, pełny idzie w komentarzu.
     val typed = title.replace(Regex("""[<>\\\n]"""), "").trim()
@@ -76,7 +78,8 @@ fun Note.toJson(): JSONObject = JSONObject().put("favorite", favorite).also {
         "<!-- reminder:$reminder -->".takeIf { reminder.isNotEmpty() }, "<!-- color:$color -->".takeIf { color.isNotEmpty() },
     )
     it.put("content", if (meta.isEmpty()) content else "$content\n\n${meta.joinToString("\n")}")
-    it.put("category", if (!archived) label else if (label.isEmpty()) ARCHIVE else "$ARCHIVE/$label")
+    val folder = nfc(label)
+    it.put("category", if (!archived) folder else if (folder.isEmpty()) ARCHIVE else "$ARCHIVE/$folder")
     it.put("modified", modified)
 }
 
@@ -119,8 +122,14 @@ private fun bare(title: String) = title.replace(Regex(""" \(\d+\)$"""), "")
 private fun isDerived(title: String, content: String) =
     firstText(content)?.let { it == cleanTitle(title) || it == cleanTitle(bare(title)) } ?: (bare(title) in UNTITLED)
 
+/**
+ * Import (np. z Maca) miewa "ó" zapisane jako dwa znaki, a Nextcloud w nazwach plików łączy je w jeden. Wysłana bez zmian,
+ * taka nazwa wygląda dla niego na inną: przenosi plik na niego samego i sam się blokuje (423, bez końca).
+ */
+private fun nfc(s: String) = Normalizer.normalize(s, Normalizer.Form.NFC)
+
 /** Tyle z tytułu zostaje w nazwie pliku. */
-private fun cleanTitle(s: String) = s.replace(Regex("""[*|/\\:"<>?`]"""), "").trim().trimStart('.').take(100).trim()
+private fun cleanTitle(s: String) = nfc(s).replace(Regex("""[*|/\\:"<>?`]"""), "").trim().trimStart('.').take(100).trim()
 
 fun deriveTitle(content: String) = firstText(content) ?: local(UNTITLED[0], UNTITLED[1])
 

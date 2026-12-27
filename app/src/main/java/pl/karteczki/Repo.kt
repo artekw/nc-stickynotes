@@ -355,7 +355,7 @@ class Repo(
                 if (n.deleted) pushDelete(api, n) else pushEdit(api, n)
             } catch (e: HttpError) {
                 if (e.code == 401) throw e
-                first = first ?: e
+                first = first ?: if (e.code == 423) LockedError(n.title.ifBlank { deriveTitle(n.content) }) else e
             } catch (e: UploadError) {
                 first = first ?: e
             }

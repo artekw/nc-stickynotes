@@ -16,6 +16,9 @@ class HttpError(val code: Int, val body: String) : IOException("HTTP $code")
 
 class UploadError(cause: HttpError) : IOException(cause)
 
+/** Ktoś trzyma plik tej notatki, zwykle edytor Nextcloud w przeglądarce; zmiana czeka w telefonie. */
+class LockedError(val title: String) : IOException()
+
 data class Account(val server: String, val user: String, val password: String)
 
 class Response(val bytes: ByteArray, val lastModified: Long) {
@@ -121,6 +124,7 @@ fun normalizeServer(input: String): String? {
 }
 
 fun errorText(context: Context, e: Exception): String = when (e) {
+    is LockedError -> context.getString(R.string.error_note_locked, e.title)
     is UploadError -> context.getString(when ((e.cause as HttpError).code) {
         400, 404, 405 -> R.string.upload_old_notes
         413 -> R.string.upload_too_big
