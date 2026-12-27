@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.View
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -160,6 +161,59 @@ class UiTest {
         ui.onNodeWithText("Szarlotka").assertIsDisplayed()
         ui.onNodeWithText("Oddaj książkę").assertIsDisplayed()
         shot("po-imporcie")
+    }
+
+    @Test fun `lista zadan - przeciaganie i odhaczone`() {
+        repo.save(Note(title = "Zakupy", content = "- [ ] mleko\n- [ ] chleb\n  - [ ] razowy\n- [ ] kawa\n- [x] ser"))
+        waitForNotes { it.size == 1 }
+        ui.onNodeWithText("Zakupy").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 6 }
+        fun top(t: String) = ui.onNodeWithContentDescription(t).fetchSemanticsNode().positionInRoot.y
+        fun drag(t: String, rows: Float, release: Boolean = true) = ui.onNodeWithContentDescription("Przeciągnij: $t").performTouchInput {
+            down(center)
+            repeat(20) { moveBy(Offset(0f, rows * 88 / 20)) }
+            if (release) up()
+        }
+        drag("chleb", 1.4f)
+        ui.waitForIdle()
+        assertTrue(top("mleko") < top("kawa") && top("kawa") < top("chleb") && top("chleb") < top("razowy") && top("razowy") < top("ser"))
+        ui.onNodeWithContentDescription("mleko").performClick()
+        ui.waitForIdle()
+        assertTrue(top("kawa") < top("chleb") && top("razowy") < top("mleko") && top("mleko") < top("ser"))
+        ui.mainClock.autoAdvance = false
+        drag("chleb", -0.45f, release = false)
+        pump()
+        shot("przeciaganie")
+        ui.onNodeWithContentDescription("Przeciągnij: chleb").performTouchInput { up() }
+        ui.mainClock.autoAdvance = true
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Więcej").performClick()
+        ui.onNodeWithText("Usuń odhaczone").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("mleko").assertDoesNotExist()
+        ui.onNodeWithText("Cofnij").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("mleko").assertIsDisplayed()
+        shot("odhaczone")
+        ui.onNodeWithContentDescription("Wstecz").performClick()
+        waitForNotes { it.single().content == "- [x] mleko\n- [ ] kawa\n- [ ] chleb\n  - [ ] razowy\n- [x] ser" }
+    }
+
+    @Test fun `przeciaganie do krawedzi przewija dluga liste`() {
+        repo.save(Note(title = "Długa", content = (1..40).joinToString("\n") { "- [ ] p$it" }))
+        waitForNotes { it.size == 1 }
+        ui.onNodeWithText("Długa").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size > 8 }
+        ui.mainClock.autoAdvance = false
+        val handle = ui.onNodeWithContentDescription("Przeciągnij: p2")
+        handle.performTouchInput { down(center); repeat(20) { moveBy(Offset(0f, 55f)) } }
+        pump(400)
+        shot("przewijanie")
+        handle.performTouchInput { up() }
+        pump()
+        ui.mainClock.autoAdvance = true
+        ui.onNodeWithContentDescription("Wstecz").performClick()
+        waitForNotes { l -> l.single().content == ((1..40) - 2 + 2).joinToString("\n") { "- [ ] p$it" } }
     }
 
     @Test fun `zaznaczanie i sortowanie`() {

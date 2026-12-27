@@ -19,12 +19,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -39,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -46,10 +50,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -62,6 +70,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -113,6 +122,10 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
     var reminderSheet by remember { mutableStateOf(false) }
     var viewed by remember { mutableStateOf<String?>(null) }
     var labelDialog by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    var dragged by remember { mutableStateOf<Long?>(null) }
+    var dragTop by remember { mutableFloatStateOf(0f) } // gdzie na liście ma być przeciągana pozycja
+    val snackbar = remember { SnackbarHostState() }
 
     fun flush() {
         val n = state?.let { it.copy(content = it.content + tail) } ?: return
@@ -159,6 +172,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
     var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) attach(listOfNotNull(photo)) }
 
+    val density = LocalDensity.current
     val note = state ?: return
     fun takePhoto() {
         val file = File(context.cacheDir, "camera").apply { mkdirs() }.resolve("photo.jpg")
@@ -187,6 +201,53 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
     fun setLines(new: List<Line>) {
         lines = new
         setContent(new.toContent())
+    }
+    /** Przestawianie na ekranie: bez tego lista przewinęłaby się za pierwszą widoczną pozycją. */
+    fun rearrange(new: List<Line>) {
+        list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        lines = new
+    }
+    /** Przestawia pozycję, gdy minie połowę sąsiada. Treść notatki zmienia się dopiero po puszczeniu. */
+    fun drag() {
+        val key = dragged ?: return
+        val all = lines ?: return
+        val shown = list.layoutInfo.visibleItemsInfo
+        val top = shown.find { it.key == key }?.offset ?: return
+        val tree = all.tree(key).mapTo(HashSet<Any>()) { it.key }
+        val bottom = dragTop + shown.filter { it.key in tree }.sumOf { it.size }
+        val others = shown.filter { it.key is Long && it.key !in tree }
+        val passed = if (dragTop > top) others.filter { it.offset > top && it.offset + it.size / 2 < bottom }.asReversed()
+        else others.filter { it.offset < top && it.offset + it.size / 2 > dragTop }
+        passed.firstNotNullOfOrNull { move(all, key, it.key as Long, dragTop > top) }?.let(::rearrange)
+    }
+    LaunchedEffect(dragged) {
+        val edge = with(density) { 56.dp.toPx() }
+        while (dragged != null) {
+            withFrameNanos {}
+            val info = list.layoutInfo
+            val size = info.visibleItemsInfo.find { it.key == dragged }?.size ?: 0
+            val over = when {
+                dragTop < info.viewportStartOffset + edge -> dragTop - info.viewportStartOffset - edge
+                dragTop + size > info.viewportEndOffset - edge -> dragTop + size - info.viewportEndOffset + edge
+                else -> 0f
+            }
+            if (over != 0f) list.scrollBy(over.coerceIn(-edge, edge) / 5)
+            drag()
+        }
+    }
+    fun removeChecked(old: List<Line>) {
+        val before = note
+        val left = removeDone(old)
+        setContent(left.toContent(), true)
+        lines = left.takeIf { l -> l.any { it.checked != null } }
+        scope.launch {
+            if (snackbar.showSnackbar("Usunięto: ${old.size - left.size}", "Cofnij", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                undo += state!!
+                redo.clear()
+                lines = old
+                state = state!!.copy(content = before.content, modified = now())
+            }
+        }
     }
     /** Linie zachowują klucze według pozycji, żeby kursor nie uciekał z listy. */
     fun relines(content: String) = toLines(content).mapIndexed { i, l -> l.copy(key = lines?.getOrNull(i)?.key ?: l.key) }
@@ -255,6 +316,8 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
                                 leave("Usunięto") { repo.delete(it.id) }
                             })
                         }
+                        val all = lines
+                        if (!note.readonly && all != null && removeDone(all).size < all.size) DropdownMenuItem({ Text("Usuń odhaczone") }, { menu = false; removeChecked(all) })
                         DropdownMenuItem({ Text("Udostępnij") }, {
                             menu = false
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -266,6 +329,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             val field = active
             if (field != null && !note.readonly) FormatBar(
@@ -323,10 +387,34 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
                 Field(note.content, { setContent(it) }, "Notatka", style, Modifier.fillMaxWidth(), note.readonly, { active = it(active) })
             }
         } else {
-            LazyColumn(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().padding(horizontal = 8.dp)) {
+            val tree = remember(rows, dragged) { dragged?.let { k -> rows.tree(k).mapTo(HashSet()) { it.key } }.orEmpty() }
+            val drop by rememberUpdatedState { if (dragged != null) { dragged = null; setContent(lines.orEmpty().toContent(), true) } }
+            LazyColumn(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().padding(horizontal = 8.dp), list) {
                 item { Box(Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp)) { title() } }
-                items(rows, { it.key }) { line ->
-                    LineRow(line, style, t, note.readonly, line.key == focusKey, focusAtEnd, { focusKey = null; focusAtEnd = false }, { active = it(active) }, remove = {
+                items(arrange(rows), { it.key }) { line ->
+                    val lifted = line.key in tree
+                    val handle = if (note.readonly) null else Modifier.pointerInput(line.key) {
+                        detectDragGestures(
+                            onDragStart = {
+                                dragTop = list.layoutInfo.visibleItemsInfo.find { it.key == line.key }?.offset?.toFloat() ?: 0f
+                                dragged = line.key
+                            },
+                            onDragEnd = { drop() }, onDragCancel = { drop() },
+                        ) { change, amount ->
+                            change.consume()
+                            dragTop += amount.y
+                            drag()
+                        }
+                    }.semantics {
+                        customActions = listOf(true, false).map { down ->
+                            CustomAccessibilityAction(if (down) "Przesuń w dół" else "Przesuń w górę") { step(rows, line.key, down)?.let { rearrange(it); setContent(it.toContent(), true) } != null }
+                        }
+                    }
+                    val place = if (!lifted) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier.zIndex(1f).graphicsLayer {
+                        val top = list.layoutInfo.visibleItemsInfo.find { it.key == dragged }?.offset
+                        translationY = if (top == null) 0f else dragTop - top
+                    }.shadow(4.dp, RoundedCornerShape(10.dp)).background(t.chip)
+                    LineRow(place, handle, line, style, t, note.readonly, line.key == focusKey, focusAtEnd, { focusKey = null; focusAtEnd = false }, { active = it(active) }, remove = {
                         val left = rows - line
                         if (left.none { it.checked != null }) lines = null
                         if (lines != null) setLines(left) else setContent(left.toContent())
@@ -340,16 +428,16 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
                                 focusAtEnd = t.isNotBlank() && blockOf(t) == t.trim() // sam znacznik kolejnego punktu
                             }
                         }
-                        setLines(rows.flatMap { if (it.key == line.key) replacement else listOf(it) })
+                        val changed = rows.flatMap { if (it.key == line.key) replacement else listOf(it) }
+                        if (new.checked != line.checked) rearrange(changed)
+                        setLines(changed)
                     }
                 }
                 if (!note.readonly) item {
                     TextButton({
-                        val last = rows.lastOrNull { it.checked != null }
-                        val new = Line("", false, last?.prefix ?: "- ")
+                        val new = Line("", false)
                         focusKey = new.key
-                        val at = rows.indexOf(last) + 1
-                        setLines(rows.take(at) + new + rows.drop(at))
+                        setLines(addItem(rows, new))
                     }) {
                         Glyph(R.drawable.ic_plus, null, t.muted, 18.dp)
                         Text("Element listy", Modifier.padding(start = 12.dp), t.muted, style = style)
@@ -366,7 +454,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
 
 @Composable
 private fun LineRow(
-    line: Line, style: TextStyle, t: Tones, readonly: Boolean, focus: Boolean, atEnd: Boolean, focused: () -> Unit,
+    modifier: Modifier, handle: Modifier?, line: Line, style: TextStyle, t: Tones, readonly: Boolean, focus: Boolean, atEnd: Boolean, focused: () -> Unit,
     onActive: ((FieldState?) -> FieldState?) -> Unit, remove: () -> Unit, change: (Line) -> Unit,
 ) {
     val requester = remember { FocusRequester() }
@@ -378,8 +466,11 @@ private fun LineRow(
         }
     }
     val indent = line.prefix.takeWhile { it == ' ' || it == '\t' }.length.coerceAtMost(12)
-    Row(Modifier.fillMaxWidth().padding(start = if (line.checked == null) 8.dp else (indent * 8).dp)) {
+    Row(modifier.fillMaxWidth().padding(start = if (line.checked == null) 8.dp else (indent * 8).dp)) {
         if (line.checked != null) {
+            if (handle != null) Box(Modifier.size(28.dp, 44.dp).then(handle).semantics { contentDescription = "Przeciągnij: ${line.text}" }, Alignment.Center) {
+                Glyph(R.drawable.ic_grip_vertical, null, t.muted, 16.dp)
+            }
             Box(
                 Modifier.size(44.dp).toggleable(line.checked, !readonly, Role.Checkbox) { change(line.copy(checked = it)) }
                     .semantics { contentDescription = line.text },
