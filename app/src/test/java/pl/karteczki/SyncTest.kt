@@ -52,7 +52,7 @@ class SyncTest(private val real: Boolean) {
     }
 
     @After fun tearDown() {
-        repo.close()
+        if (::repo.isInitialized) repo.close() // pominięty test nie doszedł do bazy
         fake.http.stop(0)
     }
 
