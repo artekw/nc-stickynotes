@@ -56,6 +56,8 @@ class JoplinTest {
         item(7, 1, "Kosz", "x", "deleted_time" to 1714979289000)
         item(8, 1, "Strona", "<p>Ala <b>ma</b></p><p>kota</p>", "markup_language" to 2)
         item(9, 1, "Nagłówek", "# Nagłówek\ntekst")
+        item(13, 1, "", "# Bez tytułu?\n\ntekst")
+        item(14, 1, "Inny", "# Nagłówek\ntekst")
         item(10, 4, "foto.png", null, "mime" to "image/png")
         item(11, 4, "plik.pdf", null, "mime" to "application/pdf")
         item(12, 4, "zepsute.png", null, "mime" to "image/png")
@@ -68,7 +70,7 @@ class JoplinTest {
         Repo(RuntimeEnvironment.getApplication()).use { repo ->
             val jex = tar()
             val r = load(repo, jex)
-            assertEquals(listOf(5, 1, 0, 1, 2), listOf(r.notes, r.pictures, r.existing, r.unreadable, r.attachments))
+            assertEquals(listOf(7, 1, 0, 1, 2), listOf(r.notes, r.pictures, r.existing, r.unreadable, r.attachments))
             val notes = repo.notes.value!!.associateBy { it.id }
 
             val recipe = notes[id(3)]!!
@@ -85,12 +87,13 @@ class JoplinTest {
             assertEquals("- [x] Zrobione\n\nszczegóły", notes[id(5)]!!.content)
             assertEquals("", notes[id(5)]!!.reminder)
             assertEquals("Ala ma\n\nkota", notes[id(8)]!!.content)
-            assertEquals("", notes[id(9)]!!.title)
+            for ((n, expected) in mapOf(9 to ("Nagłówek" to "tekst"), 13 to ("Bez tytułu?" to "tekst"), 14 to ("Inny" to "# Nagłówek\ntekst")))
+                assertEquals(expected, notes[id(n)]!!.let { it.title to it.content })
             assertFalse(id(7) in notes)
 
             val again = load(repo, jex)
-            assertEquals(listOf(0, 5), listOf(again.notes, again.existing))
-            assertEquals(5, repo.notes.value!!.size)
+            assertEquals(listOf(0, 7), listOf(again.notes, again.existing))
+            assertEquals(7, repo.notes.value!!.size)
         }
     }
 

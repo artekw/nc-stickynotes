@@ -50,6 +50,7 @@ The message “API not found” usually means that the Notes app is not installe
 
 | In StickyNotes | In Nextcloud |
 |---|---|
+| title | the file name; when a file name can't hold it exactly (e.g. `?`) or it is the same as the first line, also a `<!-- title:What next? -->` comment at the end of the file |
 | first label | subfolder / category |
 | further labels | a `<!-- labels:Work\|Urgent -->` comment at the end of the file |
 | pin | favorite |
@@ -72,6 +73,7 @@ Export your notes from Joplin to a JEX file, then choose **Settings → Import f
 | In Joplin | In StickyNotes |
 |---|---|
 | notebook (also nested) | label, e.g. `Home/Kitchen` |
+| title | title; a first line that repeats it is removed from the text |
 | tags | `#tag` at the end of the note |
 | to-do | a checkbox with the to-do's title |
 | to-do due date | reminder |

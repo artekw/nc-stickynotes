@@ -27,6 +27,11 @@ class NoteTest {
             Note(title = "T", content = "a\nb\n", color = "red", label = "Dom/Kuchnia", archived = true, favorite = true),
             Note(content = "# Zakupy: mleko?\n- [ ] x", archived = true),
             Note(title = "Archiwumy", label = "Archiwumy"),
+            Note(title = "Buck Converter 3.65V", content = "# Buck Converter 3.65V\n\nSchemat"), // wpisany tytuł równy pierwszej linii
+            Note(title = "mleko (2)", content = "- [ ] mleko", color = "red", extra = listOf("Pilne")),
+            Note(title = "Notatka"),
+            Note(title = "Co dalej: A/B?", content = "x"),
+            Note(title = "???", content = "x"),
             Note(title = "x", color = "blue"),
             Note(title = "x", content = "a", color = "blue", label = "Dom", reminder = "2026-11-10T18:00", extra = listOf("Ważne", "Praca/Projekt A")),
             Note(title = "x", content = "a", extra = listOf("bez folderu")),
@@ -60,6 +65,10 @@ class NoteTest {
         assertEquals("Notatka", deriveTitle(""))
         val o = JSONObject().put("id", 1).put("title", "mleko (2)").put("content", "- [ ] mleko")
         assertEquals("", noteFromJson(o).title)
+        // Duplikat nazwy dostaje na serwerze "(2)", a nazwa zmieniona poza aplikacją wygrywa z komentarzem
+        val typed = Note(title = "Plan: a?", content = "x").toJson().put("id", 1)
+        assertEquals("Plan: a?", noteFromJson(typed.put("title", "Plan a (2)")).title)
+        assertEquals("Nowa" to "x", noteFromJson(typed.put("title", "Nowa")).let { it.title to it.content })
     }
 
     @Test fun `za duza notatka jest tylko do odczytu i nie wysyla tresci`() {

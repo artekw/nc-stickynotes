@@ -137,10 +137,11 @@ suspend fun Repo.importJoplin(temp: File, progress: (String) -> Unit, open: () -
             body = (if (todo) "- [${if (n.flag("todo_completed")) "x" else " "}] " else "") + title + if (body.isBlank()) "" else "\n\n$body"
             title = ""
         }
+        if (!todo) splitTitle(title, body).let { title = it.first; body = it.second }
         val due = n["todo_due"].toLongOrNull()?.takeIf { it > 0 && !n.flag("todo_completed") }
         Note(
             id = id,
-            title = if (title == deriveTitle(body)) "" else title,
+            title = title,
             content = body,
             label = label(n["parent_id"]),
             modified = time(n["user_updated_time"]) ?: time(n["updated_time"]) ?: now(),
@@ -151,6 +152,17 @@ suspend fun Repo.importJoplin(temp: File, progress: (String) -> Unit, open: () -
     val saved = converted.filter { (it.title + it.content).isNotBlank() }
     addAll(saved)
     return ImportResult(saved.size, pictures.size, old.size, unreadable, used.size - pictures.size)
+}
+
+/** Pierwsza linia powtarzająca tytuł znika z treści; bez tytułu staje się nim nagłówek "# ". */
+private fun splitTitle(title: String, body: String): Pair<String, String> {
+    fun plain(s: String) = s.trim().replace(Regex("""^#+\s+"""), "").trim(' ', '*', '_')
+    val text = body.trimStart('\n', '\r')
+    val first = text.lineSequence().first()
+    val name = title.ifBlank { if (first.startsWith("# ")) plain(first) else "" }
+    // Znaków < > \ komentarz z tytułem nie przechowa, więc wtedy treść zostaje cała.
+    if (name.isBlank() || name.length > 200 || name.any { it in "<>\\" } || plain(first) != plain(name)) return title to body
+    return name to text.drop(first.length).trimStart('\n', '\r')
 }
 
 private fun time(s: String): Long? = try {

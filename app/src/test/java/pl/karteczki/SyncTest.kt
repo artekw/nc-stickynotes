@@ -82,7 +82,8 @@ class SyncTest(private val real: Boolean) {
         val n = save(Note(title = "Zakupy: ąę/x?", content = "- [ ] mleko", color = "red", label = "Dom", favorite = true))
         sync()
         val r = remote().single()
-        assertEquals("- [ ] mleko\n\n<!-- color:red -->", r.getString("content"))
+        assertEquals("- [ ] mleko\n\n<!-- title:Zakupy: ąę/x? -->\n<!-- color:red -->", r.getString("content"))
+        assertEquals("Zakupy: ąę/x?", local().single().title)
         assertEquals("Dom", r.getString("category"))
         assertEquals(true, r.getBoolean("favorite"))
         assertEquals(0, local().single().dirty)
@@ -164,6 +165,32 @@ class SyncTest(private val real: Boolean) {
         sync()
         assertEquals(32, remote().size)
         assertTrue(local().all { it.title.isEmpty() && it.dirty == 0 })
+    }
+
+    @Test fun `wpisany tytul zostaje, takze taki sam jak pierwsza linia`() {
+        val text = "# Buck Converter 3.65V\n\nSchemat"
+        val id = JSONObject(call("POST", "", JSONObject().put("title", "Buck Converter 3.65V").put("content", text))).getLong("id")
+        sync()
+        assertEquals("", local().single().title)
+        for (t in listOf("Buck Converter 3.65V", "# Buck Converter 3.65V", "**Buck Converter 3.65V**", "Buck Converter 3.65V (2)", "Co: a/b?", "Zażółć ".repeat(20).trim(), "Schemat")) {
+            save(local().single().copy(title = t))
+            sync()
+            repeat(2) { // drugi raz: zmiana na serwerze pobrana z powrotem
+                assertEquals(t, local().single().title)
+                assertEquals(text, local().single().content)
+                call("PUT", "/$id", JSONObject().put("favorite", it == 0))
+                sync()
+            }
+        }
+        repo.logout() // drugi telefon albo ponowna instalacja
+        runBlocking { repo.account.first { it == null } }
+        repo.setAccount(account)
+        sync()
+        assertEquals("Schemat" to text, local().single().let { it.title to it.content })
+        save(local().single().copy(title = "")) // skasowany tytuł wraca do pierwszej linii
+        sync()
+        assertEquals("" to text, local().single().let { it.title to it.content })
+        assertEquals(text, remote().single().getString("content"))
     }
 
     private fun addPicture(n: Note, bytes: ByteArray): Note {
