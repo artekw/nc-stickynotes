@@ -2,8 +2,10 @@ package pl.karteczki
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
@@ -26,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -39,7 +43,10 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDateTime
 import java.util.UUID
 
 @Composable
@@ -138,7 +145,7 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
             PullToRefreshBox(syncing, {
                 if (account == null) accountDialog = true else scope.launch { repo.sync() }
             }, Modifier.fillMaxSize()) {
-                Grid(visible, grid, { open(it, "") }) {
+                Grid(repo, visible, grid, { open(it, "") }) {
                     Header(label ?: if (archive) "Archiwum" else "Notatki", grid, { scope.launch { drawer.open() } }) {
                         grid = !grid
                         prefs.edit { putBoolean("grid", grid) }
@@ -224,7 +231,7 @@ private fun SectionTitle(title: String, count: Int?, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun Grid(notes: List<Note>, grid: Boolean, open: (String) -> Unit, header: @Composable () -> Unit) {
+private fun Grid(repo: Repo, notes: List<Note>, grid: Boolean, open: (String) -> Unit, header: @Composable () -> Unit) {
     val (pinned, others) = notes.partition { it.favorite }
     LazyVerticalStaggeredGrid(
         if (grid) StaggeredGridCells.Adaptive(150.dp) else StaggeredGridCells.Fixed(1), Modifier.fillMaxSize(),
@@ -232,30 +239,35 @@ private fun Grid(notes: List<Note>, grid: Boolean, open: (String) -> Unit, heade
         verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item("header", span = StaggeredGridItemSpan.FullLine) { Column { header() } }
-        section("Przypięte".takeIf { pinned.isNotEmpty() }, pinned, R.drawable.ic_pin, open)
-        section("Pozostałe".takeIf { pinned.isNotEmpty() && others.isNotEmpty() }, others, null, open)
+        section(repo, "Przypięte".takeIf { pinned.isNotEmpty() }, pinned, R.drawable.ic_pin, open)
+        section(repo, "Pozostałe".takeIf { pinned.isNotEmpty() && others.isNotEmpty() }, others, null, open)
     }
 }
 
-private fun LazyStaggeredGridScope.section(title: String?, notes: List<Note>, icon: Int?, open: (String) -> Unit) {
+private fun LazyStaggeredGridScope.section(repo: Repo, title: String?, notes: List<Note>, icon: Int?, open: (String) -> Unit) {
     if (title != null) item(title, span = StaggeredGridItemSpan.FullLine) {
         SectionTitle(title, notes.size, Modifier.padding(12.dp, 8.dp, 0.dp, 0.dp), icon)
     }
-    items(notes, { it.id }) { Card(it, open) }
+    items(notes, { it.id }) { Card(repo, it, open) }
 }
 
 @Composable
-private fun Card(note: Note, open: (String) -> Unit) {
+private fun Card(repo: Repo, note: Note, open: (String) -> Unit) {
     val t = tones(note.color)
     Surface({ open(note.id) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, t.border), shadowElevation = 1.dp) {
-        Column(Modifier.noteBackground(t, 48.dp).padding(14.dp), Arrangement.spacedBy(6.dp)) {
-            if (note.title.isNotEmpty()) {
-                Text(note.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val cover = remember(note.content) { images(note.content).firstOrNull() }
+        Column(Modifier.noteBackground(t, 48.dp)) {
+            if (cover != null) Picture(repo, note.remoteId, cover, 800, Modifier.fillMaxWidth().height(140.dp), t)
+            Column(Modifier.padding(14.dp), Arrangement.spacedBy(6.dp)) {
+                if (note.title.isNotEmpty()) {
+                    Text(note.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                CardBody(note.content, t)
+                if (note.label.isNotEmpty()) LabelChip(note.label, t, Modifier.padding(top = 4.dp))
+                if (note.reminder.isNotEmpty()) ReminderChip(note.reminder, t)
+                val info = listOfNotNull("Archiwum".takeIf { note.archived }, "Tylko odczyt".takeIf { note.readonly })
+                if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = t.muted)
             }
-            CardBody(note.content, t)
-            if (note.label.isNotEmpty()) LabelChip(note.label, t, Modifier.padding(top = 4.dp))
-            val info = listOfNotNull("Archiwum".takeIf { note.archived }, "Tylko odczyt".takeIf { note.readonly })
-            if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = t.muted)
         }
     }
 }
@@ -266,7 +278,7 @@ private val BULLET = Regex("""^(\s*)[-*+]\s+(.*)$""")
 private fun CardBody(content: String, t: Tones) {
     val style = MaterialTheme.typography.bodyMedium
     val accent = MaterialTheme.colorScheme.primary
-    val lines = remember(content) { toLines(content).filter { it.text.isNotBlank() } }
+    val lines = remember(content) { toLines(content.replace(IMAGE, "")).filter { it.text.isNotBlank() } }
     val done = lines.count { it.checked == true }
 
     @Composable
@@ -296,11 +308,36 @@ private fun CardBody(content: String, t: Tones) {
 }
 
 @Composable
-fun LabelChip(label: String, t: Tones, modifier: Modifier = Modifier, extra: @Composable () -> Unit = {}) {
+fun LabelChip(label: String, t: Tones, modifier: Modifier = Modifier, extra: @Composable () -> Unit = {}) =
+    Chip(R.drawable.ic_hash, labelColor(label), label, t, modifier, extra)
+
+/** Wyszarzony, gdy jednorazowe przypomnienie już minęło. */
+@Composable
+fun ReminderChip(reminder: String, t: Tones, modifier: Modifier = Modifier, extra: @Composable () -> Unit = {}) {
+    val r = Reminder.parse(reminder) ?: return
+    val active = r.next(LocalDateTime.now()) != null
+    Chip(if (r.repeat.isEmpty()) R.drawable.ic_bell else R.drawable.ic_repeat, if (active) t.text else t.muted, r.text(LocalContext.current), t, modifier, extra, active)
+}
+
+/** Zdjęcie z telefonu, cache albo serwera; ikona, gdy się nie wczyta. */
+@Composable
+fun Picture(repo: Repo, remoteId: Long?, path: String, max: Int, modifier: Modifier, t: Tones, scale: ContentScale = ContentScale.Crop) {
+    val bitmap by produceState<Result<Bitmap?>?>(null, path, remoteId) {
+        value = Result.success(withContext(Dispatchers.IO) { repo.loadImage(remoteId, path, max) })
+    }
+    Box(modifier.background(t.chip), Alignment.Center) {
+        val b = bitmap?.getOrNull()
+        if (b != null) Image(remember(b) { b.asImageBitmap() }, "Zdjęcie", Modifier.fillMaxSize(), contentScale = scale)
+        else if (bitmap != null) Glyph(R.drawable.ic_image_off, "Nie udało się wczytać zdjęcia", t.muted)
+    }
+}
+
+@Composable
+private fun Chip(icon: Int, tint: Color, text: String, t: Tones, modifier: Modifier, extra: @Composable () -> Unit, active: Boolean = true) {
     Surface(modifier, CircleShape, t.chip, t.text, border = BorderStroke(1.dp, t.border)) {
         Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-            Glyph(R.drawable.ic_hash, null, labelColor(label), 13.dp)
-            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Glyph(icon, null, tint, 13.dp)
+            Text(text, Modifier.weight(1f, fill = false), if (active) t.text else t.muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             extra()
         }
     }

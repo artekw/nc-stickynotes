@@ -163,6 +163,61 @@ class SyncTest(private val real: Boolean) {
         assertTrue(local().all { it.title.isEmpty() && it.dirty == 0 })
     }
 
+    private fun addPicture(n: Note, bytes: ByteArray): Note {
+        val path = repo.images.newLocal()
+        repo.images.file(path).writeBytes(bytes)
+        return save(n.copy(content = n.content + addImage("", path)))
+    }
+
+    @Test fun `zdjecie trafia na serwer i na drugi telefon`() {
+        val bytes = ByteArray(300_000) { (it * 31).toByte() }
+        val n = addPicture(Note(title = "Foto", content = "opis", label = "Dom"), bytes)
+        sync()
+        val path = images(remote().single().getString("content")).single()
+        assertTrue(path, !isLocal(path))
+        assertEquals(path, images(local().single().content).single())
+        assertEquals(0, local().single().dirty)
+
+        save(n) // otwarty edytor zapisuje jeszcze starą, lokalną nazwę: bez drugiego wysłania
+        save(n.copy(label = "Praca"))
+        sync()
+        assertEquals(path, images(remote().single().getString("content")).single())
+        val downloaded = Api(account).download(remote().single().getLong("id"), path)
+        assertTrue(bytes.contentEquals(downloaded))
+    }
+
+    @Test fun `cofniete usuniecie i konflikt zachowuja zdjecia`() {
+        val bytes = ByteArray(1000) { it.toByte() }
+        addPicture(Note(title = "Foto"), bytes)
+        sync()
+        val synced = local().single()
+        repo.delete(synced.id)
+        sync()
+        save(synced)
+        sync()
+        val r = remote().single()
+        assertTrue(bytes.contentEquals(Api(account).download(r.getLong("id"), images(r.getString("content")).single())))
+        assertEquals(0, local().single().dirty)
+
+        save(local().single().copy(title = "moja"))
+        remoteEdit(r.getLong("id"), "cudza")
+        sync()
+        val copy = remote().single { it.getString("content") != "cudza" }
+        assertTrue(bytes.contentEquals(Api(account).download(copy.getLong("id"), images(copy.getString("content")).single())))
+    }
+
+    @Test fun `blad wysylania zdjecia nie zatrzymuje tekstu`() {
+        assumeTrue(!real)
+        fake.noUploads = true
+        addPicture(Note(title = "Foto", content = "tekst"), ByteArray(10))
+        runBlocking { assertEquals(false, repo.sync()) }
+        assertTrue(repo.error.value!!, "zdjęcia" in repo.error.value!!)
+        assertTrue(remote().single().getString("content").startsWith("tekst"))
+        fake.noUploads = false
+        sync()
+        assertTrue(!isLocal(images(remote().single().getString("content")).single()))
+    }
+
     @Test fun `awaria API niczego nie kasuje`() {
         assumeTrue(!real)
         remoteCreate("a")
@@ -205,6 +260,8 @@ class FakeNotes {
     val http: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val url get() = "http://127.0.0.1:${http.address.port}"
     @Volatile var broken: Int? = null
+    @Volatile var noUploads = false
+    private val files = HashMap<String, ByteArray>()
     private val notes = sortedMapOf<Long, JSONObject>()
     private val touched = HashMap<Long, Long>()
     private var next = 0L
@@ -212,13 +269,22 @@ class FakeNotes {
 
     init {
         http.createContext("/") { x ->
-            val body = x.requestBody.readBytes().decodeToString()
+            val raw = x.requestBody.readBytes()
+            val body = raw.decodeToString()
+            var file: ByteArray? = null
             val id = x.requestURI.path.substringAfterLast("/").toLongOrNull()
             val (code, text) = broken?.let { it to "<html>" } ?: when {
                 x.requestURI.path == "/index.php/login/v2" ->
                     200 to """{"poll":{"token":"t","endpoint":"$url/poll"},"login":"$url/flow"}"""
                 x.requestURI.path == "/poll" ->
                     if (polls++ == 0) 404 to "[]" else 200 to """{"server":"$url","loginName":"ala","appPassword":"tajne"}"""
+                "/attachment/" in x.requestURI.path && x.requestMethod == "POST" -> if (noUploads || id !in notes) 404 to "{}" else {
+                    val latin = String(raw, Charsets.ISO_8859_1)
+                    val name = ".attachments.$id/" + latin.substringAfter("filename=\"").substringBefore("\"")
+                    files[name] = latin.substringAfter("\r\n\r\n").substringBeforeLast("\r\n--").substringBeforeLast("\r\n--").toByteArray(Charsets.ISO_8859_1)
+                    200 to JSONObject().put("filename", name).toString()
+                }
+                "/attachment/" in x.requestURI.path -> { file = files[x.requestURI.query.substringAfter("path=")]; (if (file == null) 404 else 200) to "" }
                 x.requestMethod == "GET" -> {
                     val since = x.requestURI.query?.substringAfter("pruneBefore=")?.toLong() ?: 0
                     x.responseHeaders.add("Last-Modified", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
@@ -227,11 +293,11 @@ class FakeNotes {
                 }
                 x.requestMethod == "POST" -> 200 to put(++next, JSONObject(body))
                 id !in notes -> 404 to "{}"
-                x.requestMethod == "DELETE" -> { notes.remove(id); 200 to "[]" }
+                x.requestMethod == "DELETE" -> { notes.remove(id); files.keys.removeAll { it.startsWith(".attachments.$id/") }; 200 to "[]" }
                 x.requestHeaders.getFirst("If-Match").let { it != null && it != "\"${notes[id]!!["etag"]}\"" } -> 412 to notes[id].toString()
                 else -> 200 to put(id!!, JSONObject(body))
             }
-            val bytes = text.toByteArray()
+            val bytes = file ?: text.toByteArray()
             x.sendResponseHeaders(code, bytes.size.toLong())
             x.responseBody.use { it.write(bytes) }
         }

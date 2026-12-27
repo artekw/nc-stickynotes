@@ -23,7 +23,13 @@ import org.json.JSONObject
 import java.io.IOException
 
 /** Lokalna baza jest źródłem prawdy dla UI; sync() uzgadnia ją z Nextcloud. */
-class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHelper(context, "notes.db", null, 1) {
+class Repo(
+    context: Context, private val onEdit: () -> Unit = {}, private val onChange: (List<Note>) -> Unit = {},
+) : SQLiteOpenHelper(context, "notes.db", null, 2) {
+    val images = Images(context)
+
+    // "id notatki/local:…" -> ścieżka na serwerze; otwarty edytor może jeszcze używać nazwy lokalnej
+    private val uploaded = context.getSharedPreferences("uploaded", Context.MODE_PRIVATE)
     private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
 
     // Jeden wątek bazy: zapisy z edytora wykonują się w kolejności zlecenia.
@@ -48,10 +54,12 @@ class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHe
     override fun onCreate(db: SQLiteDatabase) = db.execSQL(
         """CREATE TABLE notes(id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, color TEXT NOT NULL,
         label TEXT NOT NULL, archived INTEGER NOT NULL, favorite INTEGER NOT NULL, modified INTEGER NOT NULL,
-        readonly INTEGER NOT NULL, remote_id INTEGER UNIQUE, etag TEXT NOT NULL, dirty INTEGER NOT NULL, deleted INTEGER NOT NULL)"""
+        readonly INTEGER NOT NULL, remote_id INTEGER UNIQUE, etag TEXT NOT NULL, dirty INTEGER NOT NULL, deleted INTEGER NOT NULL,
+        reminder TEXT NOT NULL DEFAULT '')"""
     )
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) =
+        db.execSQL("ALTER TABLE notes ADD COLUMN reminder TEXT NOT NULL DEFAULT ''") // 1 -> 2
 
     // --- SQL (tylko na wątku bazy) ---
 
@@ -74,24 +82,38 @@ class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHe
 
     private fun Cursor.note() = Note(
         getString(0), getString(1), getString(2), getString(3), getString(4), getInt(5) == 1, getInt(6) == 1, getLong(7),
-        getInt(8) == 1, if (isNull(9)) null else getLong(9), getString(10), getInt(11), getInt(12) == 1,
+        getInt(8) == 1, if (isNull(9)) null else getLong(9), getString(10), getInt(11), getInt(12) == 1, getString(13),
     )
 
     private fun insert(n: Note) = exec(
-        "INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)",
-        n.id, n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.readonly, n.remoteId, n.etag, n.dirty,
+        "INSERT INTO notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?)",
+        n.id, n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.readonly, n.remoteId, n.etag, n.dirty, n.reminder,
     )
 
     /** Nadpisuje wiersz stanem z serwera, o ile użytkownik nie zmienił go od wersji [dirty]. */
     private fun overwrite(id: String, s: Note, dirty: Int) = exec(
-        """UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,readonly=?,remote_id=?,etag=?,dirty=0
+        """UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,readonly=?,remote_id=?,etag=?,reminder=?,dirty=0
         WHERE id=? AND dirty=? AND deleted=0""",
-        s.title, s.content, s.color, s.label, s.archived, s.favorite, s.modified, s.readonly, s.remoteId, s.etag, id, dirty,
+        s.title, s.content, s.color, s.label, s.archived, s.favorite, s.modified, s.readonly, s.remoteId, s.etag, s.reminder, id, dirty,
     )
 
     // ponytail: po każdej zmianie czytamy całą tabelę; przy tysiącach notatek zamienić na zapytania per widok
     private fun reload() {
-        notes.value = select("deleted=0 ORDER BY modified DESC")
+        val all = select("deleted=0 ORDER BY modified DESC")
+        notes.value = all
+        onChange(all)
+    }
+
+    fun refresh(done: () -> Unit) {
+        scope.launch {
+            try { reload() } finally { done() }
+        }
+    }
+
+    /** Wołać poza wątkiem głównym. */
+    fun loadImage(remoteId: Long?, path: String, max: Int) = images.load(path, max) {
+        val a = account.value
+        if (a == null || remoteId == null) null else Api(a).download(remoteId, path)
     }
 
     // --- operacje UI ---
@@ -107,8 +129,8 @@ class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHe
     /** Zapisuje pola użytkownika. Cofa też usunięcie, nawet jeśli zdążyło się zsynchronizować. */
     fun save(n: Note) = edit {
         val updated = exec(
-            "UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,dirty=dirty+1,deleted=0 WHERE id=?",
-            n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.id,
+            "UPDATE notes SET title=?,content=?,color=?,label=?,archived=?,favorite=?,modified=?,reminder=?,dirty=dirty+1,deleted=0 WHERE id=?",
+            n.title, n.content, n.color, n.label, n.archived, n.favorite, n.modified, n.reminder, n.id,
         )
         if (updated == 0 && (n.title + n.content).isNotBlank()) {
             insert(n.copy(readonly = false, remoteId = null, etag = "", dirty = 1))
@@ -186,6 +208,8 @@ class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHe
                     reload()
                 }
                 prefs.edit(commit = true) { clear() }
+                uploaded.edit { clear() }
+                images.clearCache()
                 account.value = null
                 error.value = null
                 try { Api(a).revokePassword() } catch (_: IOException) { }
@@ -208,7 +232,10 @@ class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHe
             } catch (e: JSONException) {
                 e
             }
-            withContext(db) { reload() }
+            withContext(db) {
+                reload()
+                images.clean(select("content LIKE '%local:%'").flatMapTo(HashSet()) { images(it.content) })
+            }
             error.value = problem?.let(::errorText)
             syncing.value = false
             problem == null
@@ -267,6 +294,8 @@ class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHe
             } catch (e: HttpError) {
                 if (e.code == 401) throw e
                 first = first ?: e
+            } catch (e: UploadError) {
+                first = first ?: e
             }
         }
         return first
@@ -282,13 +311,65 @@ class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHe
         withContext(db) { exec("DELETE FROM notes WHERE id=? AND deleted=1", n.id) }
     }
 
-    private suspend fun pushEdit(api: Api, n: Note) {
+    /** Wysyła czekające zdjęcia i podstawia ich adresy na serwerze. Tekst ma dotrzeć nawet, gdy zdjęcie się nie uda. */
+    private fun uploadImages(api: Api, n: Note): Pair<Note, UploadError?> {
+        var content = n.content
+        var problem: UploadError? = null
+        for (path in images(content).filter(::isLocal)) {
+            val key = "${n.remoteId}/$path"
+            val file = images.file(path)
+            val remote = uploaded.getString(key, null) ?: try {
+                if (!file.exists()) continue // zdjęcie czeka na innym telefonie
+                val bytes = file.readBytes()
+                api.upload(n.remoteId!!, file.name, bytes).also {
+                    uploaded.edit(commit = true) { putString(key, it) }
+                    images.store(it, bytes)
+                }
+            } catch (e: HttpError) {
+                if (e.code == 401) throw e
+                problem = UploadError(e)
+                continue
+            }
+            content = content.replace("($path)", "(${remote.replace(" ", "%20")})")
+        }
+        return n.copy(content = content) to problem
+    }
+
+    /** Notatka tworzona na nowo (kopia z konfliktu, cofnięte usunięcie) dostaje własne zdjęcia: serwer kasuje je razem ze starą. */
+    private suspend fun adoptImages(n: Note): Note {
+        var content = n.content
+        for (path in images(content).filter { !isLocal(it) && images.file(it).exists() }) {
+            val local = images.newLocal()
+            images.file(path).copyTo(images.file(local))
+            content = content.replace("($path)", "($local)")
+            withContext(db) { exec("UPDATE notes SET content=replace(content,?,?) WHERE id=?", "($path)", "($local)", n.id) }
+        }
+        return n.copy(content = content)
+    }
+
+    private suspend fun pushEdit(api: Api, row: Note) {
+        if (row.remoteId == null) {
+            val n = adoptImages(row)
+            val s = api.create(n)
+            if (images(n.content).any { isLocal(it) && images.file(it).exists() }) {
+                // Zdjęcia można dołączyć dopiero do istniejącej notatki; wiersz zostaje "dirty" i idzie drugi raz.
+                withContext(db) { setRemote(n.id, s) }
+                pushAgain(api, n.id)
+            } else {
+                withContext(db) { if (overwrite(n.id, s, n.dirty) == 0) setRemote(n.id, s) }
+            }
+            return
+        }
+        val (n, problem) = uploadImages(api, row)
         try {
-            val s = if (n.remoteId == null) api.create(n) else api.update(n)
+            val s = api.update(n)
+            if (problem != null) {
+                withContext(db) { setRemote(n.id, s) }
+                throw problem
+            }
             // Zmieniona w trakcie wysyłania: zapamiętaj tylko etag, reszta pójdzie następnym razem.
             withContext(db) { if (overwrite(n.id, s, n.dirty) == 0) setRemote(n.id, s) }
         } catch (e: HttpError) {
-            if (n.remoteId == null) throw e
             when (e.code) {
                 404 -> withContext(db) { setRemote(n.id, null) }
                 412 -> {
@@ -313,8 +394,12 @@ class Repo(context: Context, private val onEdit: () -> Unit = {}) : SQLiteOpenHe
                 }
                 else -> throw e
             }
-            withContext(db) { select("id=? AND deleted=0", n.id).firstOrNull() }?.let { pushEdit(api, it) }
+            pushAgain(api, n.id)
         }
+    }
+
+    private suspend fun pushAgain(api: Api, id: String) {
+        withContext(db) { select("id=? AND deleted=0", id).firstOrNull() }?.let { pushEdit(api, it) }
     }
 
     // ponytail: konflikt = dwie notatki, bez scalania treści; dodać diff3, jeśli konflikty okażą się częste

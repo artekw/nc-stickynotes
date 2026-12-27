@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 class App : Application(), Configuration.Provider {
     override val workManagerConfiguration get() = Configuration.Builder().build()
 
-    val repo by lazy { Repo(this, ::syncSoon) }
+    val repo by lazy { Repo(this, ::syncSoon) { Reminders.update(this, it) } }
     private val online = Constraints(requiredNetworkType = NetworkType.CONNECTED)
 
     override fun onCreate() {

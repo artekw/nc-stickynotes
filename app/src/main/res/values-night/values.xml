@@ -1,3 +1,5 @@
 <resources>
-    <style name="Theme" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#EF8354</item>
+    </style>
 </resources>

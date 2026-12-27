@@ -1,5 +1,6 @@
 package pl.karteczki
 
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -8,16 +9,21 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Base64
+import java.util.UUID
 
 class HttpError(val code: Int, val body: String) : IOException("HTTP $code")
 
+class UploadError(cause: HttpError) : IOException(cause)
+
 data class Account(val server: String, val user: String, val password: String)
 
-class Response(val body: String, val lastModified: Long)
+class Response(val bytes: ByteArray, val lastModified: Long) {
+    val body get() = bytes.decodeToString()
+}
 
 private fun http(
     method: String, url: String, account: Account? = null,
-    body: String? = null, type: String = "application/json", ifMatch: String = "",
+    body: ByteArray? = null, type: String = "application/json", ifMatch: String = "",
 ): Response {
     val c = URL(url).openConnection() as HttpURLConnection
     try {
@@ -36,12 +42,12 @@ private fun http(
         if (body != null) {
             c.doOutput = true
             c.setRequestProperty("Content-Type", type)
-            c.outputStream.use { it.write(body.toByteArray()) }
+            c.outputStream.use { it.write(body) }
         }
         val code = c.responseCode
-        val text = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
-        if (code !in 200..299) throw HttpError(code, text)
-        return Response(text, c.lastModified / 1000)
+        val bytes = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
+        if (code !in 200..299) throw HttpError(code, bytes.decodeToString())
+        return Response(bytes, c.lastModified / 1000)
     } finally {
         c.disconnect()
     }
@@ -55,12 +61,26 @@ class Api(private val account: Account) {
     fun list(since: Long): Pair<JSONArray, Long> =
         http("GET", "$base?pruneBefore=$since", account).let { JSONArray(it.body) to it.lastModified }
 
-    fun create(n: Note) = noteFromJson(JSONObject(http("POST", base, account, n.toJson().toString()).body))
+    fun create(n: Note) = noteFromJson(JSONObject(http("POST", base, account, n.toJson().toString().toByteArray()).body))
 
     fun update(n: Note) =
-        noteFromJson(JSONObject(http("PUT", "$base/${n.remoteId}", account, n.toJson().toString(), ifMatch = n.etag).body))
+        noteFromJson(JSONObject(http("PUT", "$base/${n.remoteId}", account, n.toJson().toString().toByteArray(), ifMatch = n.etag).body))
 
     fun delete(remoteId: Long) { http("DELETE", "$base/$remoteId", account) }
+
+    // Załączniki: od Notes 4.12.3 (API 1.4)
+    private val attachments = "${account.server}/index.php/apps/notes/api/v1.4/attachment"
+
+    /** Zwraca ścieżkę do wstawienia w notatce, np. ".attachments.12/zdjecie.jpg". */
+    fun upload(remoteId: Long, name: String, jpeg: ByteArray): String {
+        val boundary = "karteczki-${UUID.randomUUID()}"
+        val head = "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\nContent-Type: image/jpeg\r\n\r\n"
+        val body = head.toByteArray() + jpeg + "\r\n--$boundary--\r\n".toByteArray()
+        return JSONObject(http("POST", "$attachments/$remoteId", account, body, "multipart/form-data; boundary=$boundary").body).getString("filename")
+    }
+
+    fun download(remoteId: Long, path: String): ByteArray =
+        http("GET", "$attachments/$remoteId?path=" + URLEncoder.encode(Uri.decode(path), "UTF-8"), account).bytes
 
     fun revokePassword() { http("DELETE", "${account.server}/ocs/v2.php/core/apppassword", account) }
 }
@@ -73,7 +93,7 @@ class LoginFlow(server: String) {
     val loginUrl: String
 
     init {
-        val o = JSONObject(http("POST", "$server/index.php/login/v2", body = "", type = "application/x-www-form-urlencoded").body)
+        val o = JSONObject(http("POST", "$server/index.php/login/v2", body = ByteArray(0), type = "application/x-www-form-urlencoded").body)
         token = o.getJSONObject("poll").getString("token")
         endpoint = secure(o.getJSONObject("poll").getString("endpoint"))
         loginUrl = secure(o.getString("login"))
@@ -81,7 +101,7 @@ class LoginFlow(server: String) {
 
     /** null = użytkownik jeszcze nie potwierdził. */
     fun poll(): Account? = try {
-        val body = "token=" + URLEncoder.encode(token, "UTF-8")
+        val body = ("token=" + URLEncoder.encode(token, "UTF-8")).toByteArray()
         val o = JSONObject(http("POST", endpoint, body = body, type = "application/x-www-form-urlencoded").body)
         Account(secure(o.getString("server")).trimEnd('/'), o.getString("loginName"), o.getString("appPassword"))
     } catch (e: HttpError) {
@@ -100,6 +120,12 @@ fun normalizeServer(input: String): String? {
 }
 
 fun errorText(e: Exception): String = when {
+    e is UploadError -> "Nie udało się wysłać zdjęcia" + when ((e.cause as HttpError).code) {
+        400, 404, 405 -> " — potrzebna aplikacja Notes 4.12.3 lub nowsza"
+        413 -> " — plik jest za duży dla serwera"
+        507 -> " — brak miejsca w Nextcloud"
+        else -> ""
+    }
     e is HttpError -> when (e.code) {
         in 300..399 -> "Serwer przekierowuje pod inny adres — podaj docelowy adres Nextcloud"
         401 -> "Nextcloud odrzucił logowanie — zaloguj się ponownie"

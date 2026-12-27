@@ -2,6 +2,8 @@ package pl.karteczki
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.view.View
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsDisplayed
@@ -75,7 +77,19 @@ class UiTest {
             Note(title = "Budżet", content = "- czynsz\n- jedzenie\n- **góry**: 900 zł\n\nCel: odłożyć 20%", color = "lines", favorite = true, label = "Pieniądze"),
             Note(title = "Książki", content = "1. Solaris\n2. Lalka\n3. Bieguni", color = "purple"),
         ).forEach(repo::save)
-        waitForNotes { it.size == 6 }
+        val picture = repo.images.newLocal()
+        val photo = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888)
+        Canvas(photo).apply {
+            drawColor(0xFF8EC5E8.toInt())
+            drawCircle(700f, 150f, 70f, Paint().apply { color = 0xFFFFE08A.toInt() })
+            drawPath(Path().apply { moveTo(0f, 600f); lineTo(300f, 200f); lineTo(520f, 480f); lineTo(650f, 330f); lineTo(900f, 600f); close() }, Paint().apply { color = 0xFF4C6B5A.toInt() })
+        }
+        repo.images.file(picture).outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        repo.save(Note(title = "Tatry", content = "Szlak przez przełęcz\n\n- [ ] kije" + addImage(addImage("", picture), repo.images.newLocal()),
+            color = "blue", label = "Podróże", reminder = "2030-06-10T09:00 yearly"))
+        waitForNotes { it.size == 7 }
+        ui.waitForIdle()
+        Thread.sleep(700) // wczytanie zdjęcia
         shot("lista")
         ui.onNodeWithText("Szukaj w notatkach").performTextInput("LODÓWCE")
         ui.onNodeWithText("Hasło do sieci gości jest na lodówce").assertIsDisplayed()
@@ -87,6 +101,18 @@ class UiTest {
         ui.onNodeWithContentDescription("Wstecz").performClick()
         ui.onNodeWithContentDescription("Menu").performClick()
         shot("menu")
+        ui.onNodeWithText("Archiwum").performClick()
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithText("Notatki").performClick()
+        ui.onNodeWithText("Tatry").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size > 2 }
+        Thread.sleep(700)
+        shot("zdjecia")
+        ui.onNodeWithContentDescription("Przypomnienie").performClick()
+        shot("przypomnienie", (ui.onNodeWithText("Jutro rano").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
+        ui.onNodeWithText("Jutro rano").performClick()
+        ui.onNodeWithContentDescription("Wstecz").performClick()
+        waitForNotes { l -> l.any { it.title == "Tatry" && it.reminder.endsWith("T09:00 yearly") && !it.reminder.startsWith("2030") } }
     }
 
     @Test @Config(qualifiers = "+night") fun `ciemny motyw`() {

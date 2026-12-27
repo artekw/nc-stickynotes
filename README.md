@@ -10,8 +10,12 @@ Każda notatka to plik Markdown (`.md`) w folderze Notes, więc można ją edyto
 | przypięcie | ulubiona |
 | archiwum | folder `Archiwum/` |
 | kolor lub wzór tła | komentarz `<!-- color:red -->` na końcu pliku |
+| przypomnienie | komentarz `<!-- reminder:2026-11-10T18:00 weekly -->` na końcu pliku |
+| zdjęcia | pliki w `.attachments.<id>/`, w notatce `![](…)` (Notes 4.12.3+) |
 | lista zadań | `- [ ]` / `- [x]` |
 | usunięcie | kosz Nextcloud |
+
+Zdjęcia są zmniejszane do 2048 px i pozbawiane danych EXIF (także położenia). Usunięcie zdjęcia z notatki nie kasuje pliku w Nextcloud; znika on razem z notatką.
 
 Gdy ta sama notatka zmieni się w dwóch miejscach naraz, zostają obie wersje, a lokalna dostaje dopisek „(konflikt)”.
 

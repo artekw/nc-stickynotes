@@ -18,6 +18,8 @@ data class Note(
     /** Licznik lokalnych zmian od ostatniej synchronizacji; 0 = zgodna z serwerem. */
     val dirty: Int = 0,
     val deleted: Boolean = false,
+    /** Patrz [Reminder]; puste = brak. */
+    val reminder: String = "",
 )
 
 fun now() = System.currentTimeMillis() / 1000
@@ -25,25 +27,31 @@ fun now() = System.currentTimeMillis() / 1000
 // CursorWindow ma 2 MB na wiersz, większa notatka wywalałaby odczyt całej bazy.
 const val MAX_CONTENT = 500_000
 
-// API Notes nie zna archiwum ani koloru: archiwum to folder (kategoria), kolor to komentarz na końcu pliku.
+// API Notes nie zna archiwum, koloru ani przypomnień: archiwum to folder (kategoria), reszta to komentarze na końcu pliku.
 private const val ARCHIVE = "Archiwum"
-private val COLOR = Regex("""(\n\n)?\\?<!-- color:(\w+) -->\s*$""")
+private const val COLOR = """\\?<!-- color:(\w+) -->"""
+private const val REMINDER = """\\?<!-- reminder:(\d{4}-\d\d-\d\dT\d\d:\d\d(?: [a-z]+)?) -->"""
+private val META = Regex("""(?:\n\n)?(?:(?:$COLOR|$REMINDER)\s*)+$""")
 
 fun Note.sameAs(o: Note) = title == o.title && content == o.content && color == o.color &&
-    label == o.label && archived == o.archived && favorite == o.favorite
+    label == o.label && archived == o.archived && favorite == o.favorite && reminder == o.reminder
 
 fun Note.toJson(): JSONObject = JSONObject().put("favorite", favorite).also {
     if (readonly) return@also // serwer przyjmuje tu tylko "favorite"
     it.put("title", title.ifBlank { deriveTitle(content) })
-    it.put("content", if (color.isEmpty()) content else "$content\n\n<!-- color:$color -->")
+    // Kolor na końcu, bo tylko tam szuka go wersja 1.1.
+    val meta = listOfNotNull(
+        "<!-- reminder:$reminder -->".takeIf { reminder.isNotEmpty() }, "<!-- color:$color -->".takeIf { color.isNotEmpty() },
+    )
+    it.put("content", if (meta.isEmpty()) content else "$content\n\n${meta.joinToString("\n")}")
     it.put("category", if (!archived) label else if (label.isEmpty()) ARCHIVE else "$ARCHIVE/$label")
     it.put("modified", modified)
 }
 
 fun noteFromJson(o: JSONObject): Note {
     val raw = o.getString("content")
-    val color = COLOR.find(raw)
-    val content = if (color == null) raw else raw.substring(0, color.range.first)
+    val meta = META.find(raw)
+    val content = if (meta == null) raw else raw.substring(0, meta.range.first)
     val tooBig = content.length > MAX_CONTENT
     val category = o.optString("category")
     val archived = category == ARCHIVE || category.startsWith("$ARCHIVE/")
@@ -53,7 +61,8 @@ fun noteFromJson(o: JSONObject): Note {
     return Note(
         title = if (derived) "" else title,
         content = if (tooBig) content.take(MAX_CONTENT) + "\n\n[Notatka za duża — całość w Nextcloud]" else content,
-        color = color?.groupValues?.get(2).orEmpty(),
+        color = meta?.let { Regex(COLOR).find(it.value) }?.groupValues?.get(1).orEmpty(),
+        reminder = meta?.let { Regex(REMINDER).find(it.value) }?.groupValues?.get(1).orEmpty(),
         label = if (archived) category.removePrefix(ARCHIVE).removePrefix("/") else category,
         archived = archived,
         favorite = o.optBoolean("favorite"),
@@ -66,7 +75,7 @@ fun noteFromJson(o: JSONObject): Note {
 
 fun deriveTitle(content: String): String =
     content.lineSequence().map { line ->
-        Line.parse(line).text.replace(Regex("""^\s*(#+|[-*+]|>)\s+"""), "")
+        Line.parse(line).text.replace(IMAGE, "").replace(Regex("""^\s*(#+|[-*+]|>)\s+"""), "")
             .replace(Regex("""[*|/\\:"<>?`]"""), "").trim().trimStart('.').take(100).trim()
     }.firstOrNull { it.isNotEmpty() } ?: "Notatka"
 

@@ -1,14 +1,21 @@
 package pl.karteczki
 
+import android.app.AlarmManager
 import android.app.Application
+import android.app.NotificationManager
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -21,6 +28,8 @@ class NoteTest {
             Note(content = "# Zakupy: mleko?\n- [ ] x", archived = true),
             Note(title = "Archiwumy", label = "Archiwumy"),
             Note(title = "x", color = "blue"),
+            Note(title = "x", content = "a", color = "blue", reminder = "2026-11-10T18:00 weekly"),
+            Note(title = "x", content = "a\n<!-- komentarz -->", reminder = "2026-11-10T18:00"),
         )) assertEquals(n.toString(), true, roundTrip(n).sameAs(n))
     }
 
@@ -50,6 +59,63 @@ class NoteTest {
         val src = "# Tytuł **x**\n- a *b* _c_ ~~d~~ `e*f*`\n> q [l](http://x)\n- [x] ok\n2 * 3 * 4 snake_case_x ** nic\n__g__"
         assertEquals(src, markdown(src, true, Color.Red, Color.Gray).text)
         assertEquals("Tytuł x\n• a b c d e*f*\nq l\n☑ ok\n2 * 3 * 4 snake_case_x ** nic\ng", markdown(src, false, Color.Red, Color.Gray).text)
+    }
+
+    @Test fun `terminy przypomnien`() {
+        fun next(r: String, after: String) = Reminder.parse(r)!!.next(LocalDateTime.parse(after))?.toString()
+        assertEquals("2026-11-10T18:00", next("2026-11-10T18:00", "2026-11-10T17:59"))
+        assertNull(next("2026-11-10T18:00", "2026-11-10T18:00"))
+        assertEquals("2026-11-12T18:00", next("2026-11-10T18:00 daily", "2026-11-11T18:00"))
+        assertEquals("2026-11-17T18:00", next("2026-11-10T18:00 weekly", "2026-11-10T18:00"))
+        assertEquals("2027-02-28T09:00", next("2027-01-31T09:00 monthly", "2027-01-31T09:00"))
+        assertEquals("2027-03-31T09:00", next("2027-01-31T09:00 monthly", "2027-02-28T09:00"))
+        assertEquals("2029-02-28T09:00", next("2028-02-29T09:00 yearly", "2028-03-01T09:00"))
+        for (bad in listOf("", "2026-99-10T18:00", "jutro")) assertNull(Reminder.parse(bad))
+        assertEquals("2026-11-10T18:00 weekly", Reminder.parse("2026-11-10T18:00 weekly").toString())
+    }
+
+    @Test fun `powiadomienie pokazuje sie raz i ustawia kolejny alarm`() {
+        val app = RuntimeEnvironment.getApplication()
+        val shown = Shadows.shadowOf(app.getSystemService(NotificationManager::class.java))
+        val alarms = Shadows.shadowOf(app.getSystemService(AlarmManager::class.java))
+        val notes = listOf(Note(title = "Leki", reminder = "2026-11-10T18:00 daily"), Note(title = "bez"))
+        Reminders.update(app, notes, LocalDateTime.parse("2026-11-10T17:00"))
+        assertEquals(0, shown.size())
+        assertEquals(1, alarms.scheduledAlarms.size)
+        Reminders.update(app, notes, LocalDateTime.parse("2026-11-10T18:00"))
+        assertEquals("Leki", shown.allNotifications.single().extras.getString("android.title"))
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        Reminders.update(app, notes, LocalDateTime.parse("2026-11-10T18:01"))
+        assertEquals(0, shown.size())
+        val next = LocalDateTime.parse("2026-11-11T18:00").atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals(next, alarms.scheduledAlarms.single().triggerAtMs)
+        Reminders.update(app, emptyList(), LocalDateTime.parse("2026-11-10T18:02"))
+        assertEquals(0, alarms.scheduledAlarms.size)
+    }
+
+    @Test fun `aktualizacja z wersji 1_1 zachowuje notatki`() {
+        val app = RuntimeEnvironment.getApplication()
+        app.openOrCreateDatabase("notes.db", 0, null).use { db ->
+            db.execSQL("""CREATE TABLE notes(id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, color TEXT NOT NULL,
+                label TEXT NOT NULL, archived INTEGER NOT NULL, favorite INTEGER NOT NULL, modified INTEGER NOT NULL,
+                readonly INTEGER NOT NULL, remote_id INTEGER UNIQUE, etag TEXT NOT NULL, dirty INTEGER NOT NULL, deleted INTEGER NOT NULL)""")
+            db.execSQL("INSERT INTO notes VALUES('a','Fuszki','x','green','',0,1,5,0,NULL,'',3,0)")
+            db.version = 1
+        }
+        val old = Note("a", "Fuszki", "x", "green", favorite = true, modified = 5, dirty = 3)
+        Repo(app).use { repo -> assertEquals(old, runBlocking { repo.open("a") }) }
+    }
+
+    @Test fun `blok zdjec`() {
+        for (s in listOf("a\n\n![](x.jpg)", "![](x.jpg)\n![b](y.jpg)\n", "a ![](x.jpg)", "![](x.jpg)\ntekst", "", "a\n")) {
+            val (body, tail) = splitImages(s)
+            assertEquals(s, body + tail)
+        }
+        assertEquals("a\n", splitImages("a\n").first)
+        assertEquals("a", splitImages("a" + addImage(addImage("", "x"), "y")).first)
+        assertEquals(listOf("x", "y"), images("a" + addImage(addImage("", "x"), "y") + "![](https://obcy.pl/z.png)"))
+        assertEquals("", removeImage(addImage("", "x"), "x").trim())
+        assertEquals("Notatka", deriveTitle("![](x.jpg)"))
     }
 
     @Test fun `adres serwera`() {
