@@ -46,6 +46,14 @@ class NoteTest {
         assertEquals("x" to listOf("Ważne", "do_kupienia"), moved.content to moved.labels)
     }
 
+    @Test @Config(qualifiers = "en") fun `format pliku nie zalezy od jezyka`() {
+        assertEquals("Archiwum/Dom", Note(content = "x", label = "Dom", archived = true).toJson().getString("category"))
+        assertEquals("Note", deriveTitle(""))
+        // Zastępczy tytuł z telefonu w innym języku to nadal brak tytułu
+        for (t in listOf("Note", "Notatka", "Notatka (2)")) assertEquals("", noteFromJson(JSONObject().put("id", 1).put("title", t).put("content", "![](x.jpg)")).title)
+        assertEquals("Notatka", noteFromJson(JSONObject().put("id", 1).put("title", "Notatka").put("content", "tekst")).title)
+    }
+
     @Test fun `tytul z pierwszej linii`() {
         assertEquals("mleko", deriveTitle("\n- [ ] mleko\n- [x] chleb"))
         assertEquals("Plan ab", deriveTitle("## Plan a/b"))

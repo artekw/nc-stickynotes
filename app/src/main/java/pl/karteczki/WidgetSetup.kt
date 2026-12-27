@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,13 +51,13 @@ class WidgetSetupActivity : ThemedActivity() {
 @Composable
 fun WidgetSetup(notes: List<Note>, single: Boolean, pick: (String) -> Unit) {
     val options = if (single) notes.sortedBy { it.archived }.map { Triple("note:${it.id}", it.title.ifEmpty { deriveTitle(it.content) }, R.drawable.ic_notebook_pen) }
-    else listOf(Triple("", "Wszystkie notatki", R.drawable.ic_notebook_pen), Triple("pinned", "Przypięte", R.drawable.ic_pin)) +
+    else listOf(Triple("", stringResource(R.string.all_notes), R.drawable.ic_notebook_pen), Triple("pinned", stringResource(R.string.pinned), R.drawable.ic_pin)) +
         notes.labels().map { Triple("label:$it", it, R.drawable.ic_hash) }
     Surface(color = MaterialTheme.colorScheme.background) {
         LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(20.dp)) {
             item {
-                Text(if (single) "Wybierz notatkę" else "Co pokazać?", Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.displaySmall)
-                if (options.isEmpty()) Text("Nie masz jeszcze notatek.")
+                Text(stringResource(if (single) R.string.choose_note else R.string.what_to_show), Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.displaySmall)
+                if (options.isEmpty()) Text(stringResource(R.string.no_notes_yet))
             }
             items(options, { it.first }) { (id, name, icon) ->
                 Row(

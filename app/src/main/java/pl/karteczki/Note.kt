@@ -2,6 +2,7 @@ package pl.karteczki
 
 import org.json.JSONObject
 import java.text.Collator
+import java.util.Locale
 import java.util.UUID
 
 data class Note(
@@ -42,12 +43,16 @@ fun cleanLabel(s: String) = s.replace(Regex("""[|<>\\\s]+"""), " ").trim(' ', '/
 fun joinLabels(l: List<String>) = l.joinToString("|")
 fun splitLabels(s: String) = s.split("|").filter { it.isNotEmpty() }
 
+/** Dla funkcji bez Context; reszta tekstów jest w res/values. Android ustawia tu język, w którym pokazuje aplikację. */
+fun local(pl: String, en: String) = if (Locale.getDefault().language == "pl") pl else en
+
 fun now() = System.currentTimeMillis() / 1000
 
 // CursorWindow ma 2 MB na wiersz, większa notatka wywalałaby odczyt całej bazy.
 const val MAX_CONTENT = 500_000
 
 // API Notes nie zna archiwum, koloru, przypomnień ani kilku etykiet: archiwum to folder (kategoria), reszta to komentarze na końcu pliku.
+// Nazwa folderu jest częścią formatu, a nie tekstem: jest taka sama w każdym języku, żeby zarchiwizowane notatki nie wróciły na listę.
 private const val ARCHIVE = "Archiwum"
 private const val COLOR = """\\?<!-- color:(\w+) -->"""
 private const val REMINDER = """\\?<!-- reminder:(\d{4}-\d\d-\d\dT\d\d:\d\d(?: [a-z]+)?) -->"""
@@ -80,10 +85,12 @@ fun noteFromJson(o: JSONObject): Note {
     val label = if (archived) category.removePrefix(ARCHIVE).removePrefix("/") else category
     val title = o.optString("title")
     // Tytuł wzięty z pierwszej linii (także "Lista (2)" przy duplikacie nazwy pliku) nie jest osobnym tytułem.
-    val derived = deriveTitle(content).let { title == it || title.replace(Regex(""" \(\d+\)$"""), "") == it }
+    val derived = title.replace(Regex(""" \(\d+\)$"""), "").let { bare ->
+        firstText(content)?.let { it == title || it == bare } ?: (bare in UNTITLED)
+    }
     return Note(
         title = if (derived) "" else title,
-        content = if (tooBig) content.take(MAX_CONTENT) + "\n\n[Notatka za duża — całość w Nextcloud]" else content,
+        content = if (tooBig) content.take(MAX_CONTENT) + "\n\n[" + local("Notatka za duża — całość w Nextcloud", "Note too large — see the full text in Nextcloud") + "]" else content,
         color = meta?.let { Regex(COLOR).find(it.value) }?.groupValues?.get(1).orEmpty(),
         reminder = meta?.let { Regex(REMINDER).find(it.value) }?.groupValues?.get(1).orEmpty(),
         label = label,
@@ -98,14 +105,19 @@ fun noteFromJson(o: JSONObject): Note {
     )
 }
 
-fun deriveTitle(content: String): String =
+/** Zastępcze tytuły, które mógł nadać telefon w innym języku. */
+private val UNTITLED = listOf("Notatka", "Note")
+
+fun deriveTitle(content: String) = firstText(content) ?: local(UNTITLED[0], UNTITLED[1])
+
+private fun firstText(content: String): String? =
     content.lineSequence().map { line ->
         Line.parse(line).text.replace(IMAGE, "").replace(Regex("""^\s*(#+|[-*+]|>)\s+"""), "")
             .replace(Regex("""[*|/\\:"<>?`]"""), "").trim().trimStart('.').take(100).trim()
-    }.firstOrNull { it.isNotEmpty() } ?: "Notatka"
+    }.firstOrNull { it.isNotEmpty() }
 
 // API Notes nie podaje daty utworzenia, więc nie ma sortowania według niej.
-val SORTS = listOf("" to "Ostatnio edytowane", "oldest" to "Najdawniej edytowane", "az" to "Tytuł A–Z", "za" to "Tytuł Z–A")
+val SORTS = listOf("" to R.string.sort_newest, "oldest" to R.string.sort_oldest, "az" to R.string.sort_az, "za" to R.string.sort_za)
 
 fun List<Note>.sortedAs(sort: String): List<Note> {
     if (sort == "oldest") return sortedBy { it.modified }

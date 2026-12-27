@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +69,7 @@ fun Root(repo: Repo, shared: Opened?, onSharedOpened: () -> Unit) {
     var newLabel by rememberSaveable { mutableStateOf("") } // nowa notatka dziedziczy etykietę widoku
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     LaunchedEffect(shared) {
         if (shared != null) {
@@ -95,7 +98,7 @@ fun Root(repo: Repo, shared: Opened?, onSharedOpened: () -> Unit) {
                 openId = null
                 if (message != null && undo != null) scope.launch {
                     snackbar.currentSnackbarData?.dismiss()
-                    if (snackbar.showSnackbar(message, "Cofnij", duration = SnackbarDuration.Short)
+                    if (snackbar.showSnackbar(context.getString(message), context.getString(R.string.undo), duration = SnackbarDuration.Short)
                         == SnackbarResult.ActionPerformed
                     ) repo.save(undo)
                 }
@@ -113,7 +116,8 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     val syncing by repo.syncing.collectAsStateWithLifecycle()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val prefs = LocalContext.current.let { remember { it.getSharedPreferences("ui", Context.MODE_PRIVATE) } }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
     var grid by remember { mutableStateOf(prefs.getBoolean("grid", true)) }
     var archive by rememberSaveable { mutableStateOf(false) }
     var label by rememberSaveable { mutableStateOf<String?>(null) }
@@ -150,15 +154,15 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     BackHandler(chosen.isNotEmpty()) { selected = emptySet() }
 
     /** Notatki tylko do odczytu można jedynie przypinać. */
-    fun act(message: String, pinning: Boolean = false, action: (List<Note>) -> Unit) {
+    fun act(@StringRes message: Int, pinning: Boolean = false, action: (List<Note>) -> Unit) {
         val notes = chosen.filter { pinning || !it.readonly }
         val skipped = chosen.size - notes.size
         if (notes.isNotEmpty()) action(notes)
         selected = emptySet()
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            val text = "$message: ${notes.size}" + if (skipped > 0) ". Tylko do odczytu, pominięte: $skipped" else ""
-            if (snackbar.showSnackbar(text, "Cofnij".takeIf { notes.isNotEmpty() }, duration = SnackbarDuration.Short)
+            val text = "${context.getString(message)}: ${notes.size}" + if (skipped > 0) context.getString(R.string.skipped_readonly, skipped) else ""
+            if (snackbar.showSnackbar(text, context.getString(R.string.undo).takeIf { notes.isNotEmpty() }, duration = SnackbarDuration.Short)
                 == SnackbarResult.ActionPerformed
             ) repo.organize(notes)
         }
@@ -169,19 +173,19 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
             Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
                 Row(Modifier.padding(16.dp, 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Image(painterResource(R.drawable.logo), null, Modifier.size(44.dp))
-                    Text("Karteczki", style = MaterialTheme.typography.displaySmall)
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall)
                 }
-                DrawerItem("Notatki", R.drawable.ic_notebook_pen, !archive && label == null) { show(false, null) }
-                DrawerItem("Archiwum", R.drawable.ic_archive, archive) { show(true, null) }
+                DrawerItem(stringResource(R.string.notes), R.drawable.ic_notebook_pen, !archive && label == null) { show(false, null) }
+                DrawerItem(stringResource(R.string.archive), R.drawable.ic_archive, archive) { show(true, null) }
                 val labels = all.orEmpty().labels()
-                if (labels.isNotEmpty()) SectionTitle("Etykiety", null, Modifier.padding(16.dp, 20.dp, 0.dp, 8.dp))
+                if (labels.isNotEmpty()) SectionTitle(stringResource(R.string.labels), null, Modifier.padding(16.dp, 20.dp, 0.dp, 8.dp))
                 for (l in labels) DrawerItem(l, R.drawable.ic_hash, label == l, labelColor(l)) { show(false, l) }
                 HorizontalDivider(Modifier.padding(16.dp, 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                DrawerItem(account?.let { "${it.user}\n${it.server.removePrefix("https://")}" } ?: "Połącz z Nextcloud", R.drawable.ic_cloud, false) {
+                DrawerItem(account?.let { "${it.user}\n${it.server.removePrefix("https://")}" } ?: stringResource(R.string.connect), R.drawable.ic_cloud, false) {
                     accountDialog = true
                     scope.launch { drawer.close() }
                 }
-                DrawerItem("Ustawienia", R.drawable.ic_settings, false) {
+                DrawerItem(stringResource(R.string.settings), R.drawable.ic_settings, false) {
                     settings = true
                     scope.launch { drawer.close() }
                 }
@@ -195,7 +199,7 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                 Grid(repo, visible, grid, chosen.mapTo(HashSet()) { it.id }, { id ->
                     if (chosen.isEmpty()) open(id, "") else selected = if (id in selected) selected - id else selected + id
                 }, { selected = selected + it }) {
-                    Header(label ?: if (archive) "Archiwum" else "Notatki", grid, sort, {
+                    Header(label ?: stringResource(if (archive) R.string.archive else R.string.notes), grid, sort, {
                         sort = it
                         prefs.edit { putString("sort", it) }
                     }, { scope.launch { drawer.open() } }) {
@@ -209,16 +213,16 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                 }
                 if (all != null && visible.isEmpty()) {
                     Text(
-                        if (query.isBlank()) "Brak notatek" else "Nic nie znaleziono",
+                        stringResource(if (query.isBlank()) R.string.no_notes else R.string.nothing_found),
                         Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             if (chosen.isNotEmpty()) SelectionBar(chosen, { selected = emptySet() }, { selected = visible.mapTo(HashSet()) { it.id } },
-                pin = { pin -> act(if (pin) "Przypięto" else "Odpięto", true) { l -> repo.organize(l.map { it.copy(favorite = pin) }) } },
-                archive = { to -> act(if (to) "Zarchiwizowano" else "Przywrócono") { l -> repo.organize(l.map { it.copy(archived = to) }) } },
+                pin = { pin -> act(if (pin) R.string.pinned_done else R.string.unpinned_done, true) { l -> repo.organize(l.map { it.copy(favorite = pin) }) } },
+                archive = { to -> act(if (to) R.string.archived_done else R.string.restored_done) { l -> repo.organize(l.map { it.copy(archived = to) }) } },
                 label = { labelDialog = true },
-                delete = { act("Usunięto") { l -> repo.delete(l.map { it.id }) } },
+                delete = { act(R.string.deleted_done) { l -> repo.delete(l.map { it.id }) } },
             )
             Column(Modifier.align(Alignment.BottomCenter)) {
                 SnackbarHost(snackbar)
@@ -228,7 +232,7 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     }
     if (accountDialog) AccountDialog(repo, account) { accountDialog = false }
     if (labelDialog && chosen.isNotEmpty()) LabelDialog(repo, chosen, { labelDialog = false }) { change ->
-        act("Zmieniono etykiety") { l -> repo.organize(l.map(change)) }
+        act(R.string.labels_changed) { l -> repo.organize(l.map(change)) }
     }
     if (settings) SettingsSheet({ settings = false; importDialog = true }) { settings = false }
     ImportDialog(repo, importDialog) { importDialog = false }
@@ -243,24 +247,24 @@ private fun SettingsSheet(import: () -> Unit, close: () -> Unit) {
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
-            Text("Ustawienia", style = MaterialTheme.typography.headlineSmall)
-            SectionTitle("Motyw", null, Modifier.padding(top = 20.dp, bottom = 4.dp))
+            Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineSmall)
+            SectionTitle(stringResource(R.string.theme), null, Modifier.padding(top = 20.dp, bottom = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((id, name) in THEMES) FilterChip(prefs.getString("theme", "") == id, {
                     prefs.edit { putString("theme", id) }
                     activity?.recreate()
-                }, { Text(name) }, shape = CircleShape)
+                }, { Text(stringResource(name)) }, shape = CircleShape)
             }
-            SectionTitle("Import", null, Modifier.padding(top = 20.dp, bottom = 4.dp))
+            SectionTitle(stringResource(R.string.import_title), null, Modifier.padding(top = 20.dp, bottom = 4.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = import).padding(vertical = 14.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 Glyph(R.drawable.ic_import, null, size = 20.dp)
-                Text("Importuj z Joplin", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.import_joplin), style = MaterialTheme.typography.bodyLarge)
             }
-            SectionTitle("O aplikacji", null, Modifier.padding(top = 20.dp, bottom = 8.dp))
-            Text("Karteczki, wersja $version")
+            SectionTitle(stringResource(R.string.about), null, Modifier.padding(top = 20.dp, bottom = 8.dp))
+            Text(stringResource(R.string.app_version, stringResource(R.string.app_name), version.orEmpty()))
         }
     }
 }
@@ -271,7 +275,7 @@ private fun ImportDialog(repo: Repo, asked: Boolean, close: () -> Unit) {
     val state by repo.importing.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) repo.startImport(File(context.cacheDir, "joplin")) {
-            context.contentResolver.openInputStream(uri) ?: throw IOException("Nie można otworzyć pliku")
+            context.contentResolver.openInputStream(uri) ?: throw IOException(context.getString(R.string.cannot_open_file))
         }
     }
     val s = state
@@ -281,7 +285,7 @@ private fun ImportDialog(repo: Repo, asked: Boolean, close: () -> Unit) {
         close()
     }
     if (s != null) AlertDialog(
-        ::dismiss, { if (!s.running) TextButton(::dismiss) { Text("OK") } }, title = { Text("Import z Joplin") },
+        ::dismiss, { if (!s.running) TextButton(::dismiss) { Text(stringResource(R.string.ok)) } }, title = { Text(stringResource(R.string.import_dialog)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(s.text)
@@ -289,11 +293,10 @@ private fun ImportDialog(repo: Repo, asked: Boolean, close: () -> Unit) {
             }
         },
     ) else if (asked) AlertDialog(
-        ::dismiss, { TextButton({ close(); picker.launch(arrayOf("*/*")) }) { Text("Wybierz plik") } }, // .jex nie ma własnego typu MIME
-        title = { Text("Import z Joplin") }, dismissButton = { TextButton(::dismiss) { Text("Anuluj") } },
+        ::dismiss, { TextButton({ close(); picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.choose_file)) } }, // .jex nie ma własnego typu MIME
+        title = { Text(stringResource(R.string.import_dialog)) }, dismissButton = { TextButton(::dismiss) { Text(stringResource(R.string.cancel)) } },
         text = {
-            Text("W Joplinie wyeksportuj notatki do pliku JEX:\n\n• telefon: Konfiguracja → Import i eksport\n• komputer: Plik → Eksportuj wszystko → JEX\n\n" +
-                "Notatniki staną się etykietami, a tagi dopiszą się na końcu notatek. W Joplinie nic się nie zmieni.")
+            Text(stringResource(R.string.import_help))
         },
     )
 }
@@ -310,19 +313,19 @@ private fun Header(title: String, grid: Boolean, sort: String, setSort: (String)
                 style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton(menu) {
                 Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape), Alignment.Center) {
-                    Glyph(R.drawable.ic_chevron_down, "Menu", size = 18.dp)
+                    Glyph(R.drawable.ic_chevron_down, stringResource(R.string.menu), size = 18.dp)
                 }
             }
         }
         var open by remember { mutableStateOf(false) }
         Box {
-            IconButton({ open = true }) { Glyph(R.drawable.ic_arrow_up_down, "Sortowanie") }
+            IconButton({ open = true }) { Glyph(R.drawable.ic_arrow_up_down, stringResource(R.string.sorting)) }
             DropdownMenu(open, { open = false }) {
-                for ((id, name) in SORTS) DropdownMenuItem({ Text(name) }, { open = false; setSort(id) }, Modifier.semantics { selected = sort == id },
+                for ((id, name) in SORTS) DropdownMenuItem({ Text(stringResource(name)) }, { open = false; setSort(id) }, Modifier.semantics { selected = sort == id },
                     trailingIcon = { if (sort == id) Glyph(R.drawable.ic_check, null, size = 18.dp) })
             }
         }
-        IconButton(toggle) { Glyph(if (grid) R.drawable.ic_layout_grid else R.drawable.ic_rows_3, if (grid) "Pokaż jako listę" else "Pokaż jako siatkę") }
+        IconButton(toggle) { Glyph(if (grid) R.drawable.ic_layout_grid else R.drawable.ic_rows_3, stringResource(if (grid) R.string.show_list else R.string.show_grid)) }
     }
 }
 
@@ -333,17 +336,18 @@ private fun SelectionBar(
 ) {
     val pinned = notes.all { it.favorite }
     val archived = notes.all { it.archived }
+    val count = stringResource(R.string.selected_count, notes.size)
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
         Row(Modifier.statusBarsPadding().padding(4.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(clear) { Glyph(R.drawable.ic_x, "Anuluj zaznaczenie") }
-            Text("${notes.size}", Modifier.weight(1f).semantics { contentDescription = "Zaznaczone: ${notes.size}" }, style = MaterialTheme.typography.titleLarge)
-            IconButton(all) { Glyph(R.drawable.ic_check_check, "Zaznacz wszystkie") }
-            IconButton({ pin(!pinned) }) { Glyph(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, if (pinned) "Odepnij" else "Przypnij") }
-            IconButton(label) { Glyph(R.drawable.ic_hash, "Etykiety") }
+            IconButton(clear) { Glyph(R.drawable.ic_x, stringResource(R.string.clear_selection)) }
+            Text("${notes.size}", Modifier.weight(1f).semantics { contentDescription = count }, style = MaterialTheme.typography.titleLarge)
+            IconButton(all) { Glyph(R.drawable.ic_check_check, stringResource(R.string.select_all)) }
+            IconButton({ pin(!pinned) }) { Glyph(if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, stringResource(if (pinned) R.string.unpin else R.string.pin)) }
+            IconButton(label) { Glyph(R.drawable.ic_hash, stringResource(R.string.labels)) }
             IconButton({ archive(!archived) }) {
-                Glyph(if (archived) R.drawable.ic_archive_restore else R.drawable.ic_archive, if (archived) "Przywróć z archiwum" else "Archiwizuj")
+                Glyph(if (archived) R.drawable.ic_archive_restore else R.drawable.ic_archive, stringResource(if (archived) R.string.restore else R.string.archive_action))
             }
-            IconButton(delete) { Glyph(R.drawable.ic_trash_2, "Usuń") }
+            IconButton(delete) { Glyph(R.drawable.ic_trash_2, stringResource(R.string.delete)) }
         }
     }
 }
@@ -351,6 +355,7 @@ private fun SelectionBar(
 @Composable
 private fun BottomBar(query: String, search: (String) -> Unit, add: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val description = stringResource(R.string.search)
     Row(
         Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(scheme.background.copy(alpha = 0f), scheme.background)))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
@@ -361,18 +366,18 @@ private fun BottomBar(query: String, search: (String) -> Unit, add: () -> Unit) 
             Row(Modifier.padding(start = 18.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Glyph(R.drawable.ic_search, null, size = 20.dp)
                 BasicTextField(
-                    query, search, Modifier.weight(1f).semantics { contentDescription = "Szukaj" }, singleLine = true,
+                    query, search, Modifier.weight(1f).semantics { contentDescription = description }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface), cursorBrush = SolidColor(scheme.primary),
                     decorationBox = { inner ->
-                        if (query.isEmpty()) Text("Szukaj w notatkach", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        if (query.isEmpty()) Text(stringResource(R.string.search_hint), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                         inner()
                     },
                 )
-                if (query.isNotEmpty()) IconButton({ search("") }) { Glyph(R.drawable.ic_x, "Wyczyść", size = 20.dp) }
+                if (query.isNotEmpty()) IconButton({ search("") }) { Glyph(R.drawable.ic_x, stringResource(R.string.clear), size = 20.dp) }
             }
         }
         Surface(add, Modifier.size(56.dp), shape = CircleShape, color = scheme.inverseSurface, shadowElevation = 6.dp) {
-            Box(contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_pencil_line, "Nowa notatka", scheme.inverseOnSurface) }
+            Box(contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_pencil_line, stringResource(R.string.new_note), scheme.inverseOnSurface) }
         }
     }
 }
@@ -398,16 +403,16 @@ private fun Grid(
         verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item("header", span = StaggeredGridItemSpan.FullLine) { Column { header() } }
-        section(repo, "Przypięte".takeIf { pinned.isNotEmpty() }, pinned, R.drawable.ic_pin, selected, open, select)
-        section(repo, "Pozostałe".takeIf { pinned.isNotEmpty() && others.isNotEmpty() }, others, null, selected, open, select)
+        section(repo, R.string.pinned.takeIf { pinned.isNotEmpty() }, pinned, R.drawable.ic_pin, selected, open, select)
+        section(repo, R.string.others.takeIf { pinned.isNotEmpty() && others.isNotEmpty() }, others, null, selected, open, select)
     }
 }
 
 private fun LazyStaggeredGridScope.section(
-    repo: Repo, title: String?, notes: List<Note>, icon: Int?, selected: Set<String>, open: (String) -> Unit, select: (String) -> Unit,
+    repo: Repo, @StringRes title: Int?, notes: List<Note>, icon: Int?, selected: Set<String>, open: (String) -> Unit, select: (String) -> Unit,
 ) {
     if (title != null) item(title, span = StaggeredGridItemSpan.FullLine) {
-        SectionTitle(title, notes.size, Modifier.padding(12.dp, 8.dp, 0.dp, 0.dp), icon)
+        SectionTitle(stringResource(title), notes.size, Modifier.padding(12.dp, 8.dp, 0.dp, 0.dp), icon)
     }
     items(notes, { it.id }) { Card(repo, it, it.id in selected, open, select) }
 }
@@ -423,7 +428,7 @@ private fun Card(repo: Repo, note: Note, chosen: Boolean, open: (String) -> Unit
         val cover = remember(note.content) { images(note.content).firstOrNull() }
         Column(
             Modifier.noteBackground(t, 48.dp).semantics { if (chosen) selected = true }
-                .combinedClickable(onLongClickLabel = "Zaznacz", onLongClick = { select(note.id) }) { open(note.id) },
+                .combinedClickable(onLongClickLabel = stringResource(R.string.select), onLongClick = { select(note.id) }) { open(note.id) },
         ) {
             if (cover != null) Picture(repo, note.remoteId, cover, 800, Modifier.fillMaxWidth().height(140.dp), t)
             Column(Modifier.padding(14.dp), Arrangement.spacedBy(6.dp)) {
@@ -436,7 +441,7 @@ private fun Card(repo: Repo, note: Note, chosen: Boolean, open: (String) -> Unit
                     for (l in note.labels) LabelChip(l, t)
                 }
                 if (note.reminder.isNotEmpty()) ReminderChip(note.reminder, t)
-                val info = listOfNotNull("Archiwum".takeIf { note.archived }, "Tylko odczyt".takeIf { note.readonly })
+                val info = listOfNotNull(stringResource(R.string.archive).takeIf { note.archived }, stringResource(R.string.readonly).takeIf { note.readonly })
                 if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = t.muted)
             }
         }
@@ -475,7 +480,7 @@ private fun CardBody(content: String, t: Tones) {
             else -> line(l.text, 5)
         }
     }
-    if (done > 0) marked(0, { Glyph(R.drawable.ic_circle_check, null, t.muted, 15.dp) }) { Text("Zrobione: $done", color = t.muted, style = style) }
+    if (done > 0) marked(0, { Glyph(R.drawable.ic_circle_check, null, t.muted, 15.dp) }) { Text(stringResource(R.string.done_count, done), color = t.muted, style = style) }
 }
 
 @Composable
@@ -498,8 +503,8 @@ fun Picture(repo: Repo, remoteId: Long?, path: String, max: Int, modifier: Modif
     }
     Box(modifier.background(t.chip), Alignment.Center) {
         val b = bitmap?.getOrNull()
-        if (b != null) Image(remember(b) { b.asImageBitmap() }, "Zdjęcie", Modifier.fillMaxSize(), contentScale = scale)
-        else if (bitmap != null) Glyph(R.drawable.ic_image_off, "Nie udało się wczytać zdjęcia", t.muted)
+        if (b != null) Image(remember(b) { b.asImageBitmap() }, stringResource(R.string.photo), Modifier.fillMaxSize(), contentScale = scale)
+        else if (bitmap != null) Glyph(R.drawable.ic_image_off, stringResource(R.string.photo_failed), t.muted)
     }
 }
 
@@ -526,15 +531,15 @@ private fun AccountDialog(repo: Repo, account: Account?, close: () -> Unit) {
         title = { Text("Nextcloud") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (account != null) Text("Połączono jako ${account.user}. Po wylogowaniu zsynchronizowane notatki znikną z telefonu i zostaną w Nextcloud.")
+                if (account != null) Text(stringResource(R.string.logged_in_as, account.user))
                 OutlinedTextField(
-                    server, { server = it }, label = { Text("Adres serwera") }, placeholder = { Text("cloud.example.com") },
+                    server, { server = it }, label = { Text(stringResource(R.string.server_address)) }, placeholder = { Text("cloud.example.com") },
                     singleLine = true, enabled = !waiting && account == null, isError = server.isNotBlank() && url == null,
-                    supportingText = { Text(if (server.isNotBlank() && url == null) "Podaj poprawny adres https://" else "Wymaga aplikacji Notes w Nextcloud") },
+                    supportingText = { Text(stringResource(if (server.isNotBlank() && url == null) R.string.server_invalid else R.string.server_needs_notes)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 if (waiting) {
-                    Text("Potwierdź dostęp w przeglądarce i wróć tutaj.")
+                    Text(stringResource(R.string.login_confirm))
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
@@ -542,12 +547,12 @@ private fun AccountDialog(repo: Repo, account: Account?, close: () -> Unit) {
         },
         confirmButton = {
             val login = { repo.login(url!!) { context.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())) } }
-            if (waiting) TextButton(repo::cancelLogin) { Text("Anuluj") }
-            else Button(login, enabled = url != null) { Text(if (account == null) "Zaloguj" else "Zaloguj ponownie") }
+            if (waiting) TextButton(repo::cancelLogin) { Text(stringResource(R.string.cancel)) }
+            else Button(login, enabled = url != null) { Text(stringResource(if (account == null) R.string.login else R.string.login_again)) }
         },
         dismissButton = {
-            if (account != null && !waiting) TextButton({ repo.logout(); close() }) { Text("Wyloguj") }
-            else TextButton(close) { Text("Zamknij") }
+            if (account != null && !waiting) TextButton({ repo.logout(); close() }) { Text(stringResource(R.string.logout)) }
+            else TextButton(close) { Text(stringResource(R.string.close)) }
         },
     )
 }

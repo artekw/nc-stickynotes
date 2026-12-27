@@ -18,7 +18,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-val REPEATS = listOf("" to "Raz", "daily" to "Codziennie", "weekly" to "Co tydzień", "monthly" to "Co miesiąc", "yearly" to "Co rok")
+val REPEATS = listOf("" to R.string.repeat_once, "daily" to R.string.repeat_daily, "weekly" to R.string.repeat_weekly, "monthly" to R.string.repeat_monthly, "yearly" to R.string.repeat_yearly)
 
 /** Czas lokalny bez strefy: „9:00” zostaje 9:00 także po podróży. W pliku: "2026-11-10T18:00 weekly". */
 data class Reminder(val at: LocalDateTime, val repeat: String = "") {
@@ -83,7 +83,7 @@ object Reminders {
 
     private fun notify(context: Context, note: Note) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Przypomnienia", NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH))
         val open = Intent(context, MainActivity::class.java).setAction(MainActivity.OPEN).putExtra(MainActivity.OPEN, note.id)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val body = markdown(note.content.replace(IMAGE, "").trim().take(500), false, Color.Unspecified, Color.Unspecified).text

@@ -1,5 +1,6 @@
 package pl.karteczki
 
+import android.content.Context
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONException
@@ -31,7 +32,7 @@ private fun http(
         c.connectTimeout = 15_000
         c.readTimeout = 60_000
         c.instanceFollowRedirects = false // nie wysyłaj hasła pod inny adres
-        c.setRequestProperty("User-Agent", "Karteczki (Android)") // tak nazwie się hasło aplikacji w Nextcloud
+        c.setRequestProperty("User-Agent", local("Karteczki", "StickyNotes") + " (Android)") // tak nazwie się hasło aplikacji w Nextcloud
         c.setRequestProperty("Accept", "application/json")
         c.setRequestProperty("OCS-APIRequest", "true")
         if (account != null) {
@@ -119,22 +120,22 @@ fun normalizeServer(input: String): String? {
     return url.takeIf { Regex("""https://(\[[0-9a-fA-F:]+]|[^\s/?#@:]+)(:\d+)?(/[^\s?#]*)?""").matches(it) }
 }
 
-fun errorText(e: Exception): String = when {
-    e is UploadError -> "Nie udało się wysłać zdjęcia" + when ((e.cause as HttpError).code) {
-        400, 404, 405 -> " — potrzebna aplikacja Notes 4.12.3 lub nowsza"
-        413 -> " — plik jest za duży dla serwera"
-        507 -> " — brak miejsca w Nextcloud"
-        else -> ""
+fun errorText(context: Context, e: Exception): String = when (e) {
+    is UploadError -> context.getString(when ((e.cause as HttpError).code) {
+        400, 404, 405 -> R.string.upload_old_notes
+        413 -> R.string.upload_too_big
+        507 -> R.string.upload_storage
+        else -> R.string.upload_failed
+    })
+    is HttpError -> when (e.code) {
+        in 300..399 -> context.getString(R.string.error_redirect)
+        401 -> context.getString(R.string.error_login)
+        404 -> context.getString(R.string.error_no_api)
+        423 -> context.getString(R.string.error_locked)
+        503 -> context.getString(R.string.error_maintenance)
+        507 -> context.getString(R.string.error_storage)
+        else -> context.getString(R.string.error_server, e.code)
     }
-    e is HttpError -> when (e.code) {
-        in 300..399 -> "Serwer przekierowuje pod inny adres — podaj docelowy adres Nextcloud"
-        401 -> "Nextcloud odrzucił logowanie — zaloguj się ponownie"
-        404 -> "Nie znaleziono API — sprawdź adres i czy w Nextcloud jest zainstalowana aplikacja Notes"
-        423 -> "Plik notatki jest zablokowany na serwerze — spróbuję później"
-        503 -> "Nextcloud jest w trybie konserwacji"
-        507 -> "Brak miejsca w Nextcloud"
-        else -> "Błąd serwera (${e.code})"
-    }
-    e is JSONException -> "Serwer zwrócił nieoczekiwaną odpowiedź"
-    else -> "Brak połączenia z Nextcloud"
+    is JSONException -> context.getString(R.string.error_response)
+    else -> context.getString(R.string.error_connection)
 }

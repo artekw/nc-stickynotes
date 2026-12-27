@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -61,6 +62,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.state.ToggleableState
@@ -106,7 +108,7 @@ fun toggleChecklist(content: String): String {
 /** [close] dostaje komunikat i stan notatki do przywrócenia przez "Cofnij". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (String?, Note?) -> Unit) {
+fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (Int?, Note?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<Note?>(null) }
@@ -168,7 +170,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
             snapshotFlow { loaded }.first { it } // po powrocie z aparatu notatka dopiero się wczytuje
             tail = paths.fold(tail, ::addImage)
             state = state?.copy(modified = now())
-            if (paths.size < uris.size) Toast.makeText(context, "Nie udało się odczytać zdjęcia", Toast.LENGTH_LONG).show()
+            if (paths.size < uris.size) Toast.makeText(context, R.string.photo_unreadable, Toast.LENGTH_LONG).show()
         }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20), ::attach)
@@ -184,7 +186,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
         try {
             camera.launch(uri)
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "Brak aplikacji aparatu", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, R.string.no_camera, Toast.LENGTH_LONG).show()
         }
     }
     /** Szybkie pisanie to jeden krok cofania. */
@@ -244,7 +246,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
         setContent(left.toContent(), true)
         lines = left.takeIf { l -> l.any { it.checked != null } }
         scope.launch {
-            if (snackbar.showSnackbar("Usunięto: ${old.size - left.size}", "Cofnij", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+            if (snackbar.showSnackbar(context.getString(R.string.deleted_count, old.size - left.size), context.getString(R.string.undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 undo += state!!
                 redo.clear()
                 lines = old
@@ -276,7 +278,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
             focusKey = lines!!.getOrNull(v.text.take(v.selection.max).count { it == '\n' })?.key
         }
     }
-    fun leave(message: String, action: (Note) -> Unit) {
+    fun leave(@StringRes message: Int, action: (Note) -> Unit) {
         val before = note.copy(content = note.content + tail)
         action(before)
         saved = before // bez tego flush() przy zamykaniu cofnąłby akcję
@@ -291,37 +293,37 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
             TopAppBar(
                 title = {},
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
-                navigationIcon = { IconButton({ close(null, null) }) { Glyph(R.drawable.ic_arrow_left, "Wstecz") } },
+                navigationIcon = { IconButton({ close(null, null) }) { Glyph(R.drawable.ic_arrow_left, stringResource(R.string.back)) } },
                 actions = {
-                    if (!note.readonly) IconButton({ colorSheet = true }) { Glyph(R.drawable.ic_palette, "Kolor i tło") }
+                    if (!note.readonly) IconButton({ colorSheet = true }) { Glyph(R.drawable.ic_palette, stringResource(R.string.color_and_background)) }
                     if (!note.readonly) IconButton({ reminderSheet = true }) {
-                        Glyph(R.drawable.ic_bell, "Przypomnienie", if (note.reminder.isEmpty()) t.text else MaterialTheme.colorScheme.primary)
+                        Glyph(R.drawable.ic_bell, stringResource(R.string.reminder), if (note.reminder.isEmpty()) t.text else MaterialTheme.colorScheme.primary)
                     }
                     if (!note.readonly) PictureMenu({ takePhoto() }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                        IconButton(it) { Glyph(R.drawable.ic_image, "Dodaj zdjęcie") }
+                        IconButton(it) { Glyph(R.drawable.ic_image, stringResource(R.string.add_photo)) }
                     }
                     if (!note.readonly) IconButton({
                         val content = toggleChecklist(note.content)
                         lines = toLines(content).takeIf { l -> l.any { it.checked != null } }
                         focusKey = lines?.firstOrNull { it.checked != null }?.key
                         setContent(content, true)
-                    }) { Glyph(R.drawable.ic_list_checks, "Lista zadań") }
-                    IconButton({ menu = true }) { Glyph(R.drawable.ic_ellipsis, "Więcej") }
+                    }) { Glyph(R.drawable.ic_list_checks, stringResource(R.string.checklist)) }
+                    IconButton({ menu = true }) { Glyph(R.drawable.ic_ellipsis, stringResource(R.string.more)) }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text(if (note.favorite) "Odepnij" else "Przypnij") }, { menu = false; state = note.copy(favorite = !note.favorite) })
+                        DropdownMenuItem({ Text(stringResource(if (note.favorite) R.string.unpin else R.string.pin)) }, { menu = false; state = note.copy(favorite = !note.favorite) })
                         if (!note.readonly) {
-                            DropdownMenuItem({ Text(if (note.archived) "Przywróć z archiwum" else "Archiwizuj") }, {
+                            DropdownMenuItem({ Text(stringResource(if (note.archived) R.string.restore else R.string.archive_action)) }, {
                                 menu = false
-                                leave(if (note.archived) "Przywrócono" else "Zarchiwizowano") { repo.save(it.copy(archived = !it.archived)) }
+                                leave(if (note.archived) R.string.restored_done else R.string.archived_done) { repo.save(it.copy(archived = !it.archived)) }
                             })
-                            DropdownMenuItem({ Text("Usuń") }, {
+                            DropdownMenuItem({ Text(stringResource(R.string.delete)) }, {
                                 menu = false
-                                leave("Usunięto") { repo.delete(it.id) }
+                                leave(R.string.deleted_done) { repo.delete(it.id) }
                             })
                         }
                         val all = lines
-                        if (!note.readonly && all != null && removeDone(all).size < all.size) DropdownMenuItem({ Text("Usuń odhaczone") }, { menu = false; removeChecked(all) })
-                        DropdownMenuItem({ Text("Udostępnij") }, {
+                        if (!note.readonly && all != null && removeDone(all).size < all.size) DropdownMenuItem({ Text(stringResource(R.string.delete_checked)) }, { menu = false; removeChecked(all) })
+                        DropdownMenuItem({ Text(stringResource(R.string.share)) }, {
                             menu = false
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                 .putExtra(Intent.EXTRA_SUBJECT, note.title)
@@ -347,24 +349,24 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
         val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
         val title: @Composable () -> Unit = {
             Column(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(10.dp)) {
-                Field(note.title, { checkpoint(); state = note.copy(title = it.replace("\n", " ").take(200), modified = now()) }, "Tytuł",
+                Field(note.title, { checkpoint(); state = note.copy(title = it.replace("\n", " ").take(200), modified = now()) }, stringResource(R.string.title),
                     MaterialTheme.typography.headlineSmall.copy(color = t.text), Modifier.fillMaxWidth(), note.readonly)
                 val words = remember(note.content) { WORD.findAll(note.content).count() }
-                Text("Edytowano ${day(note.modified)}  ·  Słowa: $words", color = t.muted, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.edited_words, day(note.modified), words), color = t.muted, style = MaterialTheme.typography.bodyMedium)
                 if (note.reminder.isNotEmpty()) ReminderChip(note.reminder, t, Modifier.clip(CircleShape).clickable(!note.readonly) { reminderSheet = true }) {
-                    if (!note.readonly) IconButton({ state = note.copy(reminder = "") }, Modifier.size(32.dp)) { Glyph(R.drawable.ic_x, "Usuń przypomnienie", t.muted, 14.dp) }
+                    if (!note.readonly) IconButton({ state = note.copy(reminder = "") }, Modifier.size(32.dp)) { Glyph(R.drawable.ic_x, stringResource(R.string.delete_reminder), t.muted, 14.dp) }
                 }
                 if (!note.readonly) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        for (l in note.labels) LabelChip(l, t, Modifier.clip(CircleShape).clickable(onClickLabel = "Zmień etykiety") { labelDialog = true }) {
-                            IconButton({ state = note.withLabels(note.labels - l) }, Modifier.size(32.dp)) { Glyph(R.drawable.ic_x, "Usuń etykietę $l", t.muted, 14.dp) }
+                        for (l in note.labels) LabelChip(l, t, Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.change_labels)) { labelDialog = true }) {
+                            IconButton({ state = note.withLabels(note.labels - l) }, Modifier.size(32.dp)) { Glyph(R.drawable.ic_x, stringResource(R.string.delete_label, l), t.muted, 14.dp) }
                         }
                         Row(
                             Modifier.clip(CircleShape).clickable { labelDialog = true }.padding(vertical = 10.dp).padding(end = 12.dp),
                             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
                         ) {
                             Glyph(R.drawable.ic_plus, null, t.muted, 16.dp)
-                            Text("Dodaj etykietę", color = t.muted, style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.add_label), color = t.muted, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -379,7 +381,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
                                 tail = removeImage(tail, path).takeIf { IMAGE.containsMatchIn(it) }.orEmpty()
                                 state = note.copy(content = body, modified = now())
                             }, Modifier.align(Alignment.TopEnd).size(40.dp)) {
-                                Box(Modifier.size(24.dp).background(t.bg, CircleShape), Alignment.Center) { Glyph(R.drawable.ic_x, "Usuń zdjęcie", t.text, 14.dp) }
+                                Box(Modifier.size(24.dp).background(t.bg, CircleShape), Alignment.Center) { Glyph(R.drawable.ic_x, stringResource(R.string.delete_photo), t.text, 14.dp) }
                             }
                         }
                     }
@@ -390,7 +392,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
         if (rows == null) {
             Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 8.dp)) {
                 title()
-                Field(note.content, { setContent(it) }, "Notatka", style, Modifier.fillMaxWidth(), note.readonly, { active = it(active) })
+                Field(note.content, { setContent(it) }, stringResource(R.string.note), style, Modifier.fillMaxWidth(), note.readonly, { active = it(active) })
             }
         } else {
             val tree = remember(rows, dragged) { dragged?.let { k -> rows.tree(k).mapTo(HashSet()) { it.key } }.orEmpty() }
@@ -413,7 +415,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
                         }
                     }.semantics {
                         customActions = listOf(true, false).map { down ->
-                            CustomAccessibilityAction(if (down) "Przesuń w dół" else "Przesuń w górę") { step(rows, line.key, down)?.let { rearrange(it); setContent(it.toContent(), true) } != null }
+                            CustomAccessibilityAction(context.getString(if (down) R.string.move_down else R.string.move_up)) { step(rows, line.key, down)?.let { rearrange(it); setContent(it.toContent(), true) } != null }
                         }
                     }
                     val place = if (!lifted) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier.zIndex(1f).graphicsLayer {
@@ -446,7 +448,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (S
                         setLines(addItem(rows, new))
                     }) {
                         Glyph(R.drawable.ic_plus, null, t.muted, 18.dp)
-                        Text("Element listy", Modifier.padding(start = 12.dp), t.muted, style = style)
+                        Text(stringResource(R.string.list_item), Modifier.padding(start = 12.dp), t.muted, style = style)
                     }
                 }
             }
@@ -471,10 +473,11 @@ private fun LineRow(
             onFocused()
         }
     }
+    val drag = stringResource(R.string.drag_item, line.text)
     val indent = line.prefix.takeWhile { it == ' ' || it == '\t' }.length.coerceAtMost(12)
     Row(modifier.fillMaxWidth().padding(start = if (line.checked == null) 8.dp else (indent * 8).dp)) {
         if (line.checked != null) {
-            if (handle != null) Box(Modifier.size(28.dp, 44.dp).then(handle).semantics { contentDescription = "Przeciągnij: ${line.text}" }, Alignment.Center) {
+            if (handle != null) Box(Modifier.size(28.dp, 44.dp).then(handle).semantics { contentDescription = drag }, Alignment.Center) {
                 Glyph(R.drawable.ic_grip_vertical, null, t.muted, 16.dp)
             }
             Box(
@@ -487,7 +490,7 @@ private fun LineRow(
         Field(line.text, { change(line.copy(text = it)) }, "",
             if (done) style.copy(t.muted, textDecoration = TextDecoration.LineThrough) else style,
             Modifier.weight(1f).then(if (line.checked == null) Modifier.padding(vertical = 4.dp) else Modifier.padding(top = 10.dp, bottom = 6.dp)).focusRequester(requester), readonly, onActive, line.key, focus && atEnd)
-        if (line.checked != null && !readonly) IconButton(remove) { Glyph(R.drawable.ic_x, "Usuń element", t.muted, 16.dp) }
+        if (line.checked != null && !readonly) IconButton(remove) { Glyph(R.drawable.ic_x, stringResource(R.string.delete_item), t.muted, 16.dp) }
     }
 }
 
@@ -565,27 +568,27 @@ private fun FormatBar(
         Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                 val link = linkIn(currentLine(field.value))
-                if (link != null) tool(R.drawable.ic_external_link, "Otwórz odnośnik") {
+                if (link != null) tool(R.drawable.ic_external_link, stringResource(R.string.open_link)) {
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri()))
                     } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, "Brak przeglądarki", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, R.string.no_browser, Toast.LENGTH_LONG).show()
                     }
                 }
-                tool(R.drawable.ic_square_check, "Pole wyboru", isTask, click = checkbox)
-                tool(R.drawable.ic_list, "Punkt listy", block == "-", !isTask) { format { toggleBlock(it, "-") } }
-                tool(R.drawable.ic_bold, "Pogrubienie") { format { toggleInline(it, "**") } }
-                tool(R.drawable.ic_italic, "Kursywa") { format { toggleInline(it, "*") } }
-                tool(R.drawable.ic_heading, "Nagłówek", block.startsWith("#"), !isTask) { format { toggleBlock(it, "#") } }
-                tool(R.drawable.ic_strikethrough, "Przekreślenie") { format { toggleInline(it, "~~") } }
-                tool(R.drawable.ic_link, "Odnośnik") { format(::insertLink) }
-                tool(R.drawable.ic_text_quote, "Cytat", block == ">", !isTask) { format { toggleBlock(it, ">") } }
-                tool(R.drawable.ic_code, "Kod") { format { toggleInline(it, "`") } }
-                tool(R.drawable.ic_indent_decrease, "Zmniejsz wcięcie") { if (isTask) indentRow(false) else format { indent(it, false) } }
-                tool(R.drawable.ic_indent_increase, "Zwiększ wcięcie") { if (isTask) indentRow(true) else format { indent(it, true) } }
+                tool(R.drawable.ic_square_check, stringResource(R.string.checkbox), isTask, click = checkbox)
+                tool(R.drawable.ic_list, stringResource(R.string.bullet), block == "-", !isTask) { format { toggleBlock(it, "-") } }
+                tool(R.drawable.ic_bold, stringResource(R.string.bold)) { format { toggleInline(it, "**") } }
+                tool(R.drawable.ic_italic, stringResource(R.string.italic)) { format { toggleInline(it, "*") } }
+                tool(R.drawable.ic_heading, stringResource(R.string.heading), block.startsWith("#"), !isTask) { format { toggleBlock(it, "#") } }
+                tool(R.drawable.ic_strikethrough, stringResource(R.string.strikethrough)) { format { toggleInline(it, "~~") } }
+                tool(R.drawable.ic_link, stringResource(R.string.link)) { format(::insertLink) }
+                tool(R.drawable.ic_text_quote, stringResource(R.string.quote), block == ">", !isTask) { format { toggleBlock(it, ">") } }
+                tool(R.drawable.ic_code, stringResource(R.string.code)) { format { toggleInline(it, "`") } }
+                tool(R.drawable.ic_indent_decrease, stringResource(R.string.indent_less)) { if (isTask) indentRow(false) else format { indent(it, false) } }
+                tool(R.drawable.ic_indent_increase, stringResource(R.string.indent_more)) { if (isTask) indentRow(true) else format { indent(it, true) } }
             }
-            tool(R.drawable.ic_undo_2, "Cofnij zmianę", enabled = canUndo, click = undo)
-            tool(R.drawable.ic_redo_2, "Ponów zmianę", enabled = canRedo, click = redo)
+            tool(R.drawable.ic_undo_2, stringResource(R.string.undo_change), enabled = canUndo, click = undo)
+            tool(R.drawable.ic_redo_2, stringResource(R.string.redo_change), enabled = canRedo, click = redo)
         }
     }
 }
@@ -596,8 +599,8 @@ private fun PictureMenu(camera: () -> Unit, gallery: () -> Unit, button: @Compos
     Box {
         button { open = true }
         DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text("Zrób zdjęcie") }, { open = false; camera() }, leadingIcon = { Glyph(R.drawable.ic_camera, null, size = 20.dp) })
-            DropdownMenuItem({ Text("Wybierz z galerii") }, { open = false; gallery() }, leadingIcon = { Glyph(R.drawable.ic_image, null, size = 20.dp) })
+            DropdownMenuItem({ Text(stringResource(R.string.take_photo)) }, { open = false; camera() }, leadingIcon = { Glyph(R.drawable.ic_camera, null, size = 20.dp) })
+            DropdownMenuItem({ Text(stringResource(R.string.from_gallery)) }, { open = false; gallery() }, leadingIcon = { Glyph(R.drawable.ic_image, null, size = 20.dp) })
         }
     }
 }
@@ -612,7 +615,7 @@ private fun Viewer(repo: Repo, remoteId: Long?, path: String, t: Tones, close: (
         pan = if (zoom == 1f) Offset.Zero else pan + p
     }
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
-        Picture(repo, remoteId, path, 2048, Modifier.fillMaxSize().clickable(onClickLabel = "Zamknij", onClick = close).transformable(transform)
+        Picture(repo, remoteId, path, 2048, Modifier.fillMaxSize().clickable(onClickLabel = stringResource(R.string.close), onClick = close).transformable(transform)
             .graphicsLayer(scaleX = zoom, scaleY = zoom, translationX = pan.x, translationY = pan.y), Tones(Color.Black, Color.White, 0), ContentScale.Fit)
     }
 }
@@ -631,7 +634,7 @@ private fun ReminderSheet(current: String, close: () -> Unit, pick: (String) -> 
     fun set(at: LocalDateTime) {
         val r = Reminder(at, repeat)
         if (r.next(LocalDateTime.now()) == null) {
-            Toast.makeText(context, "Ten termin już minął", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, R.string.reminder_past, Toast.LENGTH_LONG).show()
             return
         }
         pick(r.toString())
@@ -640,15 +643,15 @@ private fun ReminderSheet(current: String, close: () -> Unit, pick: (String) -> 
 
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp), Arrangement.spacedBy(4.dp)) {
-            Text("Przypomnienie", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.reminder), style = MaterialTheme.typography.headlineSmall)
             if (!allowed) {
-                Text("Powiadomienia są wyłączone, więc przypomnienie się nie pokaże.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.notifications_off), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 TextButton({
                     context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                }) { Text("Otwórz ustawienia powiadomień") }
+                }) { Text(stringResource(R.string.notification_settings)) }
             }
             FlowRow(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                for ((id, name) in REPEATS) FilterChip(repeat == id, { repeat = id }, { Text(name) }, shape = CircleShape)
+                for ((id, name) in REPEATS) FilterChip(repeat == id, { repeat = id }, { Text(stringResource(name)) }, shape = CircleShape)
             }
             val now = LocalDateTime.now()
             val today = now.toLocalDate()
@@ -656,17 +659,17 @@ private fun ReminderSheet(current: String, close: () -> Unit, pick: (String) -> 
             @Composable
             fun option(name: String, at: LocalDateTime) = ReminderRow(R.drawable.ic_bell, name, Reminder(at).text(context)) { set(at) }
 
-            if (old != null) option("Zostaw termin", old.at)
-            if (now.hour < 18) option("Dziś wieczorem", today.atTime(18, 0)) else if (now.hour < 21) option("Później dziś", today.atTime(now.hour + 2, 0))
-            option("Jutro rano", today.plusDays(1).atTime(9, 0))
-            option("Za tydzień", today.plusWeeks(1).atTime(9, 0))
-            ReminderRow(R.drawable.ic_plus, "Wybierz datę i godzinę", "") {
+            if (old != null) option(stringResource(R.string.reminder_keep), old.at)
+            if (now.hour < 18) option(stringResource(R.string.reminder_evening), today.atTime(18, 0)) else if (now.hour < 21) option(stringResource(R.string.reminder_later), today.atTime(now.hour + 2, 0))
+            option(stringResource(R.string.reminder_tomorrow), today.plusDays(1).atTime(9, 0))
+            option(stringResource(R.string.reminder_week), today.plusWeeks(1).atTime(9, 0))
+            ReminderRow(R.drawable.ic_plus, stringResource(R.string.reminder_pick), "") {
                 val start = old?.at?.takeIf { it > now } ?: now.plusHours(1)
                 DatePickerDialog(context, { _, y, m, d ->
                     TimePickerDialog(context, { _, h, min -> set(LocalDateTime.of(y, m + 1, d, h, min)) }, start.hour, start.minute, DateFormat.is24HourFormat(context)).show()
                 }, start.year, start.monthValue - 1, start.dayOfMonth).show()
             }
-            if (current.isNotEmpty()) ReminderRow(R.drawable.ic_x, "Usuń przypomnienie", "") { pick(""); close() }
+            if (current.isNotEmpty()) ReminderRow(R.drawable.ic_x, stringResource(R.string.delete_reminder), "") { pick(""); close() }
         }
     }
 }
@@ -683,17 +686,18 @@ private fun ReminderRow(icon: Int, name: String, detail: String, click: () -> Un
 @Composable
 private fun ColorSheet(selected: String, close: () -> Unit, pick: (String) -> Unit) {
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        for ((title, options, side) in listOf(Triple("Kolor", COLORS, 48.dp), Triple("Wzór", PATTERNS, 72.dp))) {
+        for ((title, options, side) in listOf(Triple(stringResource(R.string.color), COLORS, 48.dp), Triple(stringResource(R.string.pattern), PATTERNS, 72.dp))) {
             Text(title, Modifier.padding(20.dp, 0.dp), style = MaterialTheme.typography.titleMedium)
             FlowRow(Modifier.padding(20.dp, 12.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(12.dp)) {
                 for (c in options) {
                     val on = c.id == selected
                     val t = tones(c.id)
                     val shape = RoundedCornerShape(16.dp)
+                    val name = stringResource(c.name)
                     Box(
                         Modifier.size(side).clip(shape).noteBackground(t, 36.dp)
                             .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else t.border, shape)
-                            .selectable(on, role = Role.RadioButton) { pick(c.id) }.semantics { contentDescription = c.name },
+                            .selectable(on, role = Role.RadioButton) { pick(c.id) }.semantics { contentDescription = name },
                         Alignment.Center,
                     ) { if (on) Glyph(R.drawable.ic_check, null, MaterialTheme.colorScheme.primary, 20.dp) }
                 }
@@ -707,7 +711,7 @@ private val WORD = Regex("""[\p{L}\p{N}]+""")
 @Composable
 private fun day(seconds: Long): String {
     val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
-    return if (date == LocalDate.now()) "dziś" else DateUtils.formatDateTime(LocalContext.current, seconds * 1000, DateUtils.FORMAT_SHOW_DATE)
+    return if (date == LocalDate.now()) stringResource(R.string.today) else DateUtils.formatDateTime(LocalContext.current, seconds * 1000, DateUtils.FORMAT_SHOW_DATE)
 }
 
 /** Etykiety jednej lub wielu notatek; [apply] dostaje zmianę, która nie rusza etykiet nietkniętych w oknie. */
@@ -728,11 +732,11 @@ fun LabelDialog(repo: Repo, notes: List<Note>, close: () -> Unit, apply: ((Note)
 
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Etykiety") },
+        title = { Text(stringResource(R.string.labels)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nowa etykieta") },
-                    trailingIcon = { if (text.isNotBlank()) IconButton(::add) { Glyph(R.drawable.ic_plus, "Dodaj") } },
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.new_label)) },
+                    trailingIcon = { if (text.isNotBlank()) IconButton(::add) { Glyph(R.drawable.ic_plus, stringResource(R.string.add)) } },
                     keyboardActions = KeyboardActions { add() })
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     for (l in known) key(l) {
@@ -750,12 +754,12 @@ fun LabelDialog(repo: Repo, notes: List<Note>, close: () -> Unit, apply: ((Note)
                 }
                 val folder = notes.singleOrNull()?.let { changed(it).label }
                 Text(
-                    if (folder.isNullOrEmpty()) "Pierwsza etykieta notatki to jej folder w Nextcloud." else "Folder w Nextcloud: $folder",
+                    if (folder.isNullOrEmpty()) stringResource(R.string.first_label_hint) else stringResource(R.string.folder_in_nextcloud, folder),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
-        confirmButton = { TextButton({ add(); if (changes.isNotEmpty()) apply(::changed); close() }) { Text("Zapisz") } },
-        dismissButton = { TextButton(close) { Text("Anuluj") } },
+        confirmButton = { TextButton({ add(); if (changes.isNotEmpty()) apply(::changed); close() }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(close) { Text(stringResource(R.string.cancel)) } },
     )
 }

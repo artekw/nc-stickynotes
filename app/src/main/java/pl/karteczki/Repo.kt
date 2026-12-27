@@ -29,7 +29,7 @@ class Import(val running: Boolean, val text: String)
 
 /** Lokalna baza jest źródłem prawdy dla UI; sync() uzgadnia ją z Nextcloud. */
 class Repo(
-    context: Context, private val onEdit: () -> Unit = {}, private val onChange: (List<Note>) -> Unit = {},
+    val context: Context, private val onEdit: () -> Unit = {}, private val onChange: (List<Note>) -> Unit = {},
 ) : SQLiteOpenHelper(context, "notes.db", null, 3) {
     val images = Images(context)
 
@@ -184,16 +184,16 @@ class Repo(
 
     fun startImport(temp: File, open: () -> InputStream) {
         if (importing.value?.running == true) return
-        importing.value = Import(true, "Czytam notatki…")
+        importing.value = Import(true, context.getString(R.string.import_reading))
         CoroutineScope(Dispatchers.IO).launch {
             val text = try {
-                importJoplin(temp, { importing.value = Import(true, it) }, open).toString()
+                importJoplin(temp, { importing.value = Import(true, it) }, open).text(context)
             } catch (_: EOFException) {
-                "Plik jest niekompletny. Wyeksportuj go z Joplina jeszcze raz."
+                context.getString(R.string.import_incomplete)
             } catch (e: IOException) {
-                "Import się nie udał: ${e.message}"
+                context.getString(R.string.import_failed, if (e is ImportError) context.getString(e.text) else e.message)
             } catch (_: SecurityException) {
-                "Brak dostępu do pliku. Wybierz go jeszcze raz."
+                context.getString(R.string.import_no_access)
             }
             importing.value = Import(false, text)
         }
@@ -233,11 +233,11 @@ class Repo(
                         return@launch
                     }
                 }
-                error.value = "Logowanie wygasło — spróbuj ponownie"
+                error.value = context.getString(R.string.login_expired)
             } catch (e: IOException) {
-                error.value = errorText(e)
+                error.value = errorText(context, e)
             } catch (e: JSONException) {
-                error.value = errorText(e)
+                error.value = errorText(context, e)
             } finally {
                 if (loginJob == coroutineContext[Job]) loggingIn.value = false
             }
@@ -298,7 +298,7 @@ class Repo(
                 reload()
                 images.clean(select("content LIKE '%local:%'").flatMapTo(HashSet()) { images(it.content) })
             }
-            error.value = problem?.let(::errorText)
+            error.value = problem?.let { errorText(context, it) }
             syncing.value = false
             problem == null
         }
@@ -467,6 +467,6 @@ class Repo(
     // ponytail: konflikt = dwie notatki, bez scalania treści; dodać diff3, jeśli konflikty okażą się częste
     private fun detach(n: Note) = exec(
         "UPDATE notes SET remote_id=NULL, etag='', readonly=0, title=?, dirty=dirty+1 WHERE id=?",
-        n.title.ifBlank { deriveTitle(n.content) } + " (konflikt)", n.id,
+        context.getString(R.string.conflict, n.title.ifBlank { deriveTitle(n.content) }), n.id,
     )
 }

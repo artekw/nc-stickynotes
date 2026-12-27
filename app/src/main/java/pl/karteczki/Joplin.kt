@@ -1,5 +1,7 @@
 package pl.karteczki
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.core.text.HtmlCompat
 import java.io.DataInputStream
 import java.io.EOFException
@@ -22,14 +24,16 @@ private val IMG_TAG = Regex("""<img\b[^>]*?src=["']:/($ID)["'][^>]*>""", RegexOp
 private const val MAX_ITEM = 4L shl 20
 
 class ImportResult(val notes: Int, val pictures: Int, val existing: Int, val unreadable: Int, val attachments: Int) {
-    override fun toString() = listOfNotNull(
-        "Zaimportowane notatki: $notes",
-        "Zdjęcia: $pictures".takeIf { pictures > 0 },
-        "Pominięte, bo już były zaimportowane: $existing".takeIf { existing > 0 },
-        "Pominięte, bo zaszyfrowane, za duże lub uszkodzone: $unreadable".takeIf { unreadable > 0 },
-        "Załączniki inne niż zdjęcia, których Karteczki nie obsługują: $attachments. W tekście zostały ich nazwy.".takeIf { attachments > 0 },
+    fun text(context: Context) = listOfNotNull(
+        context.getString(R.string.result_notes, notes),
+        context.getString(R.string.result_photos, pictures).takeIf { pictures > 0 },
+        context.getString(R.string.result_existing, existing).takeIf { existing > 0 },
+        context.getString(R.string.result_unreadable, unreadable).takeIf { unreadable > 0 },
+        context.getString(R.string.result_attachments, attachments).takeIf { attachments > 0 },
     ).joinToString("\n")
 }
+
+class ImportError(@param:StringRes val text: Int) : IOException()
 
 /** Element Joplina: tytuł, pusta linia, treść, pusta linia, pola "klucz: wartość". */
 class JoplinItem(text: String) {
@@ -52,7 +56,7 @@ fun readTar(input: InputStream, each: (name: String, size: Long, data: InputStre
         if (header.all { it == 0.toByte() }) return
         val sum = header.indices.sumOf { if (it in 148..155) 32 else header[it].toInt() and 255 }
         val size = text(124, 12).toLongOrNull(8) ?: -1
-        if (text(148, 8).toIntOrNull(8) != sum || size < 0) throw IOException("To nie jest plik JEX z Joplina")
+        if (text(148, 8).toIntOrNull(8) != sum || size < 0) throw ImportError(R.string.import_not_jex)
         val entry = object : InputStream() {
             var left = size
             override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 255 }
@@ -82,7 +86,7 @@ suspend fun Repo.importJoplin(temp: File, progress: (String) -> Unit, open: () -
         }
     }
     fun type(n: Int) = items.filterValues { it["type_"] == "$n" }
-    if (items.values.none { it["type_"].isNotEmpty() }) throw IOException("W pliku nie ma notatek z Joplina")
+    if (items.values.none { it["type_"].isNotEmpty() }) throw ImportError(R.string.import_no_notes)
     val folders = type(2)
     val resources = type(4)
     val tags = type(5)
@@ -101,7 +105,7 @@ suspend fun Repo.importJoplin(temp: File, progress: (String) -> Unit, open: () -
         var done = 0
         readTar(stream) { name, _, data ->
             val id = RESOURCE_FILE.matchEntire(name)?.groupValues?.get(1)?.lowercase()?.takeIf { it in wanted } ?: return@readTar
-            progress("Zdjęcia: ${++done} z ${wanted.size}")
+            progress(context.getString(R.string.import_photos, ++done, wanted.size))
             temp.outputStream().use { data.copyTo(it) }
             try {
                 pictures[id] = images.import(temp)
@@ -118,8 +122,8 @@ suspend fun Repo.importJoplin(temp: File, progress: (String) -> Unit, open: () -
 
     fun link(id: String, text: String): String {
         val path = pictures[id.lowercase()]
-        val name = text.ifBlank { resources[id.lowercase()]?.title ?: "załącznik" }
-        return if (path != null) "![$text]($path)" else if (id.lowercase() in resources) "$name (załącznik został w Joplinie)" else name
+        val name = text.ifBlank { resources[id.lowercase()]?.title ?: context.getString(R.string.attachment) }
+        return if (path != null) "![$text]($path)" else if (id.lowercase() in resources) context.getString(R.string.attachment_left, name) else name
     }
 
     val converted = notes.mapNotNull { (id, n) ->

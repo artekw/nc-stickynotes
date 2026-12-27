@@ -1,5 +1,7 @@
 # Karteczki
 
+**Polski** | [English](README.en.md)
+
 Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Nextcloud. Każda notatka to zwykły plik Markdown, więc otworzysz ją też w przeglądarce i w innych programach.
 
 <p>
@@ -22,6 +24,7 @@ Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Next
 - **Import z Joplin** z pliku JEX, razem ze zdjęciami
 - **Praca offline**: zmiany wysyłają się, gdy wróci sieć
 - **Jasny i ciemny motyw**, zgodnie z ustawieniem telefonu albo wybrany w ustawieniach
+- **Po polsku i po angielsku**, zgodnie z językiem telefonu (po angielsku aplikacja nazywa się StickyNotes); od Androida 13 język tej aplikacji wybierzesz też w ustawieniach systemu
 
 <p>
   <img src="docs/widget-notatki.png" width="38%" alt="Widżet Notatki">
@@ -48,7 +51,7 @@ Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest 
 | pierwsza etykieta | podfolder / kategoria |
 | kolejne etykiety | komentarz `<!-- labels:Praca\|Pilne -->` na końcu pliku |
 | przypięcie | ulubiona |
-| archiwum | folder `Archiwum/` |
+| archiwum | folder `Archiwum/`, w każdym języku |
 | kolor lub wzór tła | komentarz `<!-- color:red -->` na końcu pliku |
 | przypomnienie | komentarz `<!-- reminder:2026-11-10T18:00 weekly -->` na końcu pliku |
 | zdjęcia | pliki w `.attachments.<id>/`, w notatce `![](…)` |
