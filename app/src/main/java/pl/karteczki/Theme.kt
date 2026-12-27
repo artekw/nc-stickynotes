@@ -84,7 +84,7 @@ fun AppTheme(content: @Composable () -> Unit) =
 
 val THEMES = listOf("" to "Jak w telefonie", "light" to "Jasny", "dark" to "Ciemny")
 
-/** Motyw z menu podmieniamy w konfiguracji okna, więc obejmuje też paski systemowe i wybór daty. */
+/** Motyw z ustawień podmieniamy w konfiguracji okna, więc obejmuje też paski systemowe i wybór daty. */
 abstract class ThemedActivity : ComponentActivity() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)

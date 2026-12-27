@@ -112,6 +112,7 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     var archive by rememberSaveable { mutableStateOf(false) }
     var label by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    var settings by rememberSaveable { mutableStateOf(false) } // przetrwa odtworzenie okna po zmianie motywu
     var importDialog by rememberSaveable { mutableStateOf(false) }
     var accountDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -146,14 +147,9 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                     importDialog = true
                     scope.launch { drawer.close() }
                 }
-                SectionTitle("Motyw", null, Modifier.padding(16.dp, 20.dp, 0.dp, 4.dp))
-                val activity = LocalActivity.current
-                val theme = prefs.getString("theme", "")
-                FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-                    for ((id, name) in THEMES) FilterChip(theme == id, {
-                        prefs.edit { putString("theme", id) }
-                        activity?.recreate()
-                    }, { Text(name) }, shape = CircleShape)
+                DrawerItem("Ustawienia", R.drawable.ic_settings, false) {
+                    settings = true
+                    scope.launch { drawer.close() }
                 }
             }
         }
@@ -192,7 +188,31 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
         }
     }
     if (accountDialog) AccountDialog(repo, account) { accountDialog = false }
+    if (settings) SettingsSheet { settings = false }
     ImportDialog(repo, importDialog) { importDialog = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsSheet(close: () -> Unit) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val prefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+            Text("Ustawienia", style = MaterialTheme.typography.headlineSmall)
+            SectionTitle("Motyw", null, Modifier.padding(top = 20.dp, bottom = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, name) in THEMES) FilterChip(prefs.getString("theme", "") == id, {
+                    prefs.edit { putString("theme", id) }
+                    activity?.recreate()
+                }, { Text(name) }, shape = CircleShape)
+            }
+            SectionTitle("O aplikacji", null, Modifier.padding(top = 20.dp, bottom = 8.dp))
+            Text("Karteczki, wersja $version")
+        }
+    }
 }
 
 @Composable

@@ -117,20 +117,23 @@ class UiTest {
         fun night() = ui.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val scale = ui.activity.resources.configuration.fontScale
         ui.onNodeWithContentDescription("Menu").performClick()
-        ui.onNodeWithText("Ciemny").performScrollTo().performClick()
+        ui.onNodeWithText("Ustawienia").performScrollTo().performClick()
+        ui.onNodeWithText("Ciemny").performClick()
         ui.waitForIdle()
         assertEquals(Configuration.UI_MODE_NIGHT_YES, night())
         assertEquals(scale, ui.activity.resources.configuration.fontScale)
-        shot("motyw")
-        ui.onNodeWithText("Jak w telefonie").performScrollTo().performClick()
+        ui.onNodeWithText("Karteczki, wersja 1.", substring = true).assertIsDisplayed()
+        shot("motyw", (ui.onNodeWithText("Ciemny").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
+        ui.onNodeWithText("Jak w telefonie").performClick()
         ui.waitForIdle()
         assertEquals(Configuration.UI_MODE_NIGHT_NO, night())
     }
 
     @Test @Config(qualifiers = "+night") fun `jasny mimo ciemnego telefonu`() {
         ui.onNodeWithContentDescription("Menu").performClick()
-        ui.onNodeWithText("Jasny").performScrollTo().performClick()
-        shot("motyw-jasny")
+        ui.onNodeWithText("Ustawienia").performScrollTo().performClick()
+        ui.onNodeWithText("Jasny").performClick()
+        shot("motyw-jasny", (ui.onNodeWithText("Jasny").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
         assertTrue(WindowCompat.getInsetsController(ui.activity.window, ui.activity.window.decorView).isAppearanceLightStatusBars)
         assertEquals(Configuration.UI_MODE_NIGHT_NO, ui.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
     }

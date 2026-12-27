@@ -19,7 +19,7 @@ Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Next
 - **Widżety**: „Notatki” (wszystkie, przypięte albo jedna etykieta) i „Notatka”, w której odhaczasz listę na ekranie głównym
 - **Import z Joplin** z pliku JEX, razem ze zdjęciami
 - **Praca offline**: zmiany wysyłają się, gdy wróci sieć
-- **Jasny i ciemny motyw**, zgodnie z ustawieniem telefonu albo wybrany w menu
+- **Jasny i ciemny motyw**, zgodnie z ustawieniem telefonu albo wybrany w ustawieniach
 
 <p>
   <img src="docs/widget-notatki.png" width="38%" alt="Widżet Notatki">
