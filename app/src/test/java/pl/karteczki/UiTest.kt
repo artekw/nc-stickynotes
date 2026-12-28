@@ -69,6 +69,15 @@ class UiTest {
 
     private fun waitForNotes(check: (List<Note>) -> Boolean) = ui.waitUntil(5000) { repo.notes.value?.let(check) == true }
 
+    @Test fun `komunikat o blokadzie ma przycisk, inne bledy nie`() {
+        val e = LockedError("V-Dipole Hub", 1)
+        repo.error.value = errorText(ui.activity, e)
+        ui.onNodeWithText("Odblokuj").assertDoesNotExist()
+        repo.locked.value = e
+        ui.onNodeWithText("Odblokuj").assertExists()
+        shot("blokada")
+    }
+
     @Test fun `nowa notatka, lista zadan, usuniecie i cofniecie`() {
         ui.onNodeWithContentDescription("Nowa notatka").performClick()
         ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }

@@ -113,6 +113,7 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     val all by repo.notes.collectAsStateWithLifecycle()
     val account by repo.account.collectAsStateWithLifecycle()
     val error by repo.error.collectAsStateWithLifecycle()
+    val locked by repo.locked.collectAsStateWithLifecycle()
     val syncing by repo.syncing.collectAsStateWithLifecycle()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -209,7 +210,14 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                     if (error != null) Surface(
                         { accountDialog = true }, Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
-                    ) { Text(error!!, Modifier.padding(14.dp), MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium) }
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(error!!, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+                            if (locked != null) TextButton({ scope.launch { repo.unlock() } }, Modifier.align(Alignment.End), enabled = !syncing) {
+                                Text(stringResource(R.string.unlock), color = MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                        }
+                    }
                 }
                 if (all != null && visible.isEmpty()) {
                     Text(

@@ -16,6 +16,9 @@ class HttpError(val code: Int, val body: String) : IOException("HTTP $code")
 
 class UploadError(cause: HttpError) : IOException(cause)
 
+/** Ktoś trzyma plik tej notatki, zwykle edytor Nextcloud w przeglądarce; zmiana czeka w telefonie. */
+class LockedError(val title: String, val remoteId: Long?) : IOException()
+
 data class Account(val server: String, val user: String, val password: String)
 
 class Response(val bytes: ByteArray, val lastModified: Long) {
@@ -69,6 +72,9 @@ class Api(private val account: Account) {
 
     fun delete(remoteId: Long) { http("DELETE", "$base/$remoteId", account) }
 
+    /** Zdejmuje blokadę aplikacji files_lock; właściciel pliku może zdjąć także tę założoną przez edytor w przeglądarce. */
+    fun unlock(remoteId: Long) { http("DELETE", "${account.server}/ocs/v2.php/apps/files_lock/lock/$remoteId", account) }
+
     // Załączniki: od Notes 4.12.3 (API 1.4)
     private val attachments = "${account.server}/index.php/apps/notes/api/v1.4/attachment"
 
@@ -121,6 +127,7 @@ fun normalizeServer(input: String): String? {
 }
 
 fun errorText(context: Context, e: Exception): String = when (e) {
+    is LockedError -> context.getString(R.string.error_note_locked, e.title)
     is UploadError -> context.getString(when ((e.cause as HttpError).code) {
         400, 404, 405 -> R.string.upload_old_notes
         413 -> R.string.upload_too_big

@@ -303,6 +303,46 @@ class SyncTest(private val real: Boolean) {
         assertTrue(!isLocal(images(remote().single().getString("content")).single()))
     }
 
+    @Test fun `zablokowana notatka czeka i nie zatrzymuje pozostalych`() {
+        assumeTrue(!real)
+        val id = remoteCreate("a")
+        remoteCreate("b")
+        sync()
+        fake.locked = id
+        for (n in local()) save(n.copy(content = n.content + " nowe"))
+        runBlocking { assertEquals(false, repo.sync()) }
+        assertTrue(repo.error.value!!, "„a nowe”" in repo.error.value!! || "“a nowe”" in repo.error.value!!)
+        assertEquals(setOf("a", "b nowe"), remote().map { it.getString("content") }.toSet())
+        assertEquals(setOf("a nowe", "b nowe"), local().map { it.content }.toSet())
+        fake.unlockable = false
+        runBlocking { repo.unlock() }
+        assertTrue(repo.error.value!!, "412" in repo.error.value!!)
+        assertEquals("a nowe", local().single { it.dirty > 0 }.content)
+        fake.unlockable = true
+        runBlocking { repo.unlock() }
+        assertNull(repo.locked.value)
+        assertEquals(setOf("a nowe", "b nowe"), remote().map { it.getString("content") }.toSet())
+        assertNull(repo.error.value)
+    }
+
+    @Test fun `polskie litery zapisane jako dwa znaki nie blokuja pliku`() {
+        fun nfd(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+        val n = save(Note(title = nfd("Zażółć"), content = "raz", label = nfd("Krótkofalarstwo")))
+        sync()
+        // Zmiana zrobiona w trakcie pierwszego wysyłania nadal ma stare nazwy.
+        save(n.copy(content = "dwa"))
+        sync()
+        save(n.copy(content = "dwa", favorite = true))
+        sync()
+        assertEquals(listOf("Zażółć", "Krótkofalarstwo", "dwa"), remote().single().let { r -> listOf("title", "category", "content").map(r::getString) })
+        save(Note(content = nfd("Święta") + "\nlista"))
+        sync()
+        assertEquals("", local().single { "lista" in it.content }.title) // nadal wzięty z pierwszej linii
+        save(local().single { "lista" in it.content }.copy(favorite = true))
+        sync()
+        assertEquals(2, remote().size)
+    }
+
     @Test fun `awaria API niczego nie kasuje`() {
         assumeTrue(!real)
         remoteCreate("a")
@@ -346,6 +386,8 @@ class FakeNotes {
     val url get() = "http://127.0.0.1:${http.address.port}"
     @Volatile var broken: Int? = null
     @Volatile var noUploads = false
+    @Volatile var locked: Long? = null
+    @Volatile var unlockable = true
     private val files = HashMap<String, ByteArray>()
     private val notes = sortedMapOf<Long, JSONObject>()
     private val touched = HashMap<Long, Long>()
@@ -363,6 +405,7 @@ class FakeNotes {
                     200 to """{"poll":{"token":"t","endpoint":"$url/poll"},"login":"$url/flow"}"""
                 x.requestURI.path == "/poll" ->
                     if (polls++ == 0) 404 to "[]" else 200 to """{"server":"$url","loginName":"ala","appPassword":"tajne"}"""
+                "/files_lock/" in x.requestURI.path -> if (unlockable && id == locked) { locked = null; 200 to "{}" } else 412 to "{}"
                 "/attachment/" in x.requestURI.path && x.requestMethod == "POST" -> if (noUploads || id !in notes) 404 to "{}" else {
                     val latin = String(raw, Charsets.ISO_8859_1)
                     val name = ".attachments.$id/" + latin.substringAfter("filename=\"").substringBefore("\"")
@@ -378,6 +421,7 @@ class FakeNotes {
                 }
                 x.requestMethod == "POST" -> 200 to put(++next, JSONObject(body))
                 id !in notes -> 404 to "{}"
+                id == locked -> 423 to "{}"
                 x.requestMethod == "DELETE" -> { notes.remove(id); files.keys.removeAll { it.startsWith(".attachments.$id/") }; 200 to "[]" }
                 x.requestHeaders.getFirst("If-Match").let { it != null && it != "\"${notes[id]!!["etag"]}\"" } -> 412 to notes[id].toString()
                 else -> 200 to put(id!!, JSONObject(body))
