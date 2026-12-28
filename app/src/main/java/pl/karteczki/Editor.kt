@@ -177,6 +177,11 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
     var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) attach(listOfNotNull(photo)) }
 
+    var voice by rememberSaveable { mutableStateOf(false) }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) voice = true else Toast.makeText(context, R.string.voice_no_permission, Toast.LENGTH_LONG).show()
+    }
+
     val density = LocalDensity.current
     val note = state ?: return
     fun takePhoto() {
@@ -302,6 +307,10 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
                     if (!note.readonly) PictureMenu({ takePhoto() }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                         IconButton(it) { Glyph(R.drawable.ic_image, stringResource(R.string.add_photo)) }
                     }
+                    if (!note.readonly) IconButton({
+                        if (Build.VERSION.SDK_INT < 31) Toast.makeText(context, R.string.voice_old_android, Toast.LENGTH_LONG).show()
+                        else microphone.launch(Manifest.permission.RECORD_AUDIO)
+                    }) { Glyph(R.drawable.ic_mic, stringResource(R.string.voice_note)) }
                     if (!note.readonly) IconButton({
                         val content = toggleChecklist(note.content)
                         lines = toLines(content).takeIf { l -> l.any { it.checked != null } }
@@ -457,6 +466,16 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
     if (colorSheet) ColorSheet(note.color, { colorSheet = false }) { state = note.copy(color = it) }
     if (reminderSheet) ReminderSheet(note.reminder, { reminderSheet = false }) { state = note.copy(reminder = it) }
     viewed?.let { Viewer(repo, note.remoteId, it, t) { viewed = null } }
+    if (voice && Build.VERSION.SDK_INT >= 31) VoiceDialog({ voice = false }) { text ->
+        snapshotFlow { loaded }.first { it } // po powrocie do aplikacji notatka dopiero się wczytuje
+        val before = state!!
+        undo += before
+        redo.clear()
+        lastEdit = 0
+        val content = appendText(before.content, text).take(MAX_CONTENT)
+        lines = relines(content)
+        state = before.copy(content = content, modified = now())
+    }
     if (labelDialog) LabelDialog(repo, listOf(note), { labelDialog = false }) { change -> state = change(note) }
 }
 

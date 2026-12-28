@@ -10,8 +10,8 @@ android {
         applicationId = "pl.karteczki"
         minSdk = 28
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.8.5"
+        versionCode = 19
+        versionName = "1.9-test1"
     }
     buildTypes {
         release {
@@ -35,6 +35,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.glance:glance-appwidget:1.2.0")
     implementation("androidx.work:work-runtime:2.12.0")
+    implementation("com.google.mlkit:genai-speech-recognition:1.0.0-beta1") // rozpoznawanie mowy w telefonie
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
