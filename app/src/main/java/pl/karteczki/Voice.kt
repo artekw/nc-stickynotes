@@ -52,9 +52,14 @@ fun speechLocale(l: Locale): Locale = when (l.language) {
     else -> l
 }
 
-fun appendText(content: String, text: String) = if (content.isBlank()) text else "${content.trimEnd()}\n\n$text"
+/** Dyktowana lista przedłuża listę z końca notatki; poza tym nowy tekst to osobny akapit. */
+fun appendText(content: String, text: String): String {
+    if (content.isBlank()) return text
+    val same = Line.parse(text.substringBefore("\n")).checked != null && Line.parse(content.trimEnd().substringAfterLast("\n")).checked != null
+    return content.trimEnd() + (if (same) "\n" else "\n\n") + text
+}
 
-/** Wynik przychodzi po kawałku na każdy fragment wypowiedzi; [partial] dostaje to, co już wiadomo. */
+/** Wynik przychodzi po kawałku na każdy fragment wypowiedzi, każdy trafia do osobnej linii; [partial] dostaje to, co już wiadomo. */
 suspend fun Flow<SpeechRecognizerResponse>.transcript(partial: (String) -> Unit = {}): String {
     val parts = mutableListOf<String>()
     takeWhile { it !is SpeechRecognizerResponse.CompletedResponse }.collect {
@@ -65,7 +70,7 @@ suspend fun Flow<SpeechRecognizerResponse>.transcript(partial: (String) -> Unit 
             else -> {}
         }
     }
-    return parts.filter { it.isNotEmpty() }.joinToString(" ")
+    return parts.filter { it.isNotEmpty() }.joinToString("\n")
 }
 
 /** Dokładniejszy model Gemini Nano, a gdzie go nie ma, zwykły. Oba działają w telefonie. */
@@ -244,6 +249,7 @@ fun VoiceDialog(close: () -> Unit, insert: suspend (String) -> Unit) {
                     Phase.RECORDED, Phase.FAILED -> stringResource(error ?: R.string.voice_recorded)
                 }
                 Text(message, style = MaterialTheme.typography.bodyLarge)
+                if (phase == Phase.RECORDING) Text(stringResource(R.string.voice_list_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 if (phase == Phase.PREPARING || phase == Phase.TRANSCRIBING) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (phase == Phase.TRANSCRIBING && heard.isNotEmpty()) Text(heard.takeLast(300))
                 if (error != null && detail.isNotEmpty()) Text(detail.take(300), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

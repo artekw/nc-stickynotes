@@ -10,8 +10,8 @@ android {
         applicationId = "pl.karteczki"
         minSdk = 28
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.9-test1"
+        versionCode = 20
+        versionName = "1.9-test2"
     }
     buildTypes {
         release {

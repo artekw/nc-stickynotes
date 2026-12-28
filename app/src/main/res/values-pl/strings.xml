@@ -203,4 +203,5 @@
     <string name="voice_record_failed">Nagranie się nie udało. Spróbuj jeszcze raz.</string>
     <string name="voice_failed">Nie udało się zamienić nagrania na tekst. Nagranie zostało zachowane.</string>
     <string name="voice_empty">Nie rozpoznano żadnych słów. Nagranie zostało zachowane.</string>
+    <string name="voice_list_hint">Zacznij od „zrób listę” i podaj produkty, a powstanie lista do odhaczania.</string>
 </resources>

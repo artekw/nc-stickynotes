@@ -472,9 +472,10 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
         undo += before
         redo.clear()
         lastEdit = 0
-        val content = appendText(before.content, text).take(MAX_CONTENT)
+        val spoken = spokenList(text)
+        val content = appendText(before.content, spoken?.content ?: text.replace("\n", " ")).take(MAX_CONTENT)
         lines = relines(content)
-        state = before.copy(content = content, modified = now())
+        state = before.copy(title = before.title.ifBlank { spoken?.title.orEmpty() }, content = content, modified = now())
     }
     if (labelDialog) LabelDialog(repo, listOf(note), { labelDialog = false }) { change -> state = change(note) }
 }

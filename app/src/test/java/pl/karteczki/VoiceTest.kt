@@ -18,7 +18,7 @@ class VoiceTest {
     @Test fun `fragmenty lacza sie w jeden tekst`() = runBlocking {
         val seen = mutableListOf<String>()
         val text = flowOf(PartialTextResponse("kup"), final("Kup mleko. "), final(""), PartialTextResponse("i"), final("I chleb."), CompletedResponse).transcript { seen += it }
-        assertEquals("Kup mleko. I chleb.", text)
+        assertEquals("Kup mleko.\nI chleb.", text)
         assertEquals("kup", seen.first())
     }
 

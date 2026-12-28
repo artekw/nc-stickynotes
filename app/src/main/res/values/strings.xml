@@ -203,4 +203,5 @@
     <string name="voice_record_failed">Recording failed. Please try again.</string>
     <string name="voice_failed">Could not transcribe the recording. The recording was kept.</string>
     <string name="voice_empty">No words were recognized. The recording was kept.</string>
+    <string name="voice_list_hint">Start with “make a list” and name the items to get a checklist.</string>
 </resources>
