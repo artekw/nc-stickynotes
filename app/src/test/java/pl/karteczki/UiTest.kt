@@ -1,5 +1,6 @@
 package pl.karteczki
 
+import android.Manifest
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -105,6 +106,18 @@ class UiTest {
         ui.onNodeWithText("Cofnij").performClick()
         waitForNotes { it.size == 1 }
         ui.onNodeWithText("Zakupy").assertIsDisplayed()
+    }
+
+    @Test fun `bez rozpoznawania mowy okno nagrywania mowi dlaczego i sie zamyka`() {
+        Shadows.shadowOf(ui.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        ui.onNodeWithContentDescription("Nowa notatka").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+        ui.onNodeWithContentDescription("Nagraj i zamień na tekst").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodes(hasText("niedostępne", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        shot("nagrywanie", (ui.onNodeWithText("Zamknij").fetchSemanticsNode().root as ViewRootForTest).view.rootView)
+        ui.onNodeWithText("Zamknij").performClick()
+        ui.onNodeWithText("Zamknij").assertDoesNotExist()
+        shot("edytor-mikrofon")
     }
 
     @Test fun `pasek formatowania`() {

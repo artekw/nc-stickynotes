@@ -20,6 +20,7 @@ On phones set to Polish, the app is in Polish and is called Karteczki. It is the
 - **Select several notes** by long-pressing a card, and **sort** by edit date or title
 - **Live Markdown formatting**: the markers show only on the line you are typing
 - **Format bar** with undo and redo
+- **Dictation**: a recording is turned into text on the phone, or into a checklist if you start with “make a list”
 - **Photos** from the camera, the gallery and the Android share menu
 - **Reminders**: one-time, daily, weekly, monthly and yearly
 - **Widgets**: “Notes” (all, pinned or a single label) and “Note”, where you can tick off a checklist on the home screen
@@ -65,6 +66,14 @@ The message “API not found” usually means that the Notes app is not installe
 - **Labels:** adding another label does not move the file. If you remove the first label, the file moves to the folder of the next one. Versions 1.7 and older show the comment with further labels as text.
 - **Conflicts:** if the same note changes in two places at once, both versions are kept, and “(conflict)” is added to the title of the local one.
 - **Photos** are scaled down to 2048 px and lose their EXIF data, including location. Removing a photo from a note does not delete the file in Nextcloud; it is deleted together with the note.
+
+## Dictation
+
+Tap the microphone in a note and speak. The text is added at the end of the note, and the recording is then deleted.
+
+- **Checklist:** start with “make a list” and name the items. “Make a shopping list” also fills in the title if it is empty. Say “comma” or “and” between items to separate them.
+- **Requirements:** Android 12 or newer and a phone supported by [ML Kit](https://developers.google.com/ml-kit/genai/speech-recognition/android). A speech model may be downloaded the first time.
+- **Privacy:** the recording and the text are processed on the phone and are not sent to Google. The ML Kit library sends Google [data about its performance and usage](https://developers.google.com/ml-kit/terms).
 
 ## Import from Joplin
 

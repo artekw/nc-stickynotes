@@ -186,4 +186,22 @@
     <string name="error_server">Błąd serwera (%1$d)</string>
     <string name="conflict">%1$s (konflikt)</string>
     <string name="import_help">W Joplinie wyeksportuj notatki do pliku JEX:\n\n• telefon: Konfiguracja → Import i eksport\n• komputer: Plik → Eksportuj wszystko → JEX\n\nNotatniki staną się etykietami, a tagi dopiszą się na końcu notatek. W Joplinie nic się nie zmieni.</string>
+    <string name="voice_note">Nagraj i zamień na tekst</string>
+    <string name="voice_preparing">Przygotowuję rozpoznawanie mowy…</string>
+    <string name="voice_downloading">Pobieram model mowy: %1$s</string>
+    <string name="voice_recording">Nagrywam %1$s</string>
+    <string name="voice_transcribing">Zamieniam nagranie na tekst…</string>
+    <string name="voice_recorded">Nagranie czeka na zamianę na tekst.</string>
+    <string name="voice_stop">Zakończ i zamień na tekst</string>
+    <string name="voice_transcribe">Zamień na tekst</string>
+    <string name="voice_discard">Odrzuć nagranie</string>
+    <string name="voice_interrupt">Przerwij</string>
+    <string name="voice_no_permission">Aby nagrywać, zezwól aplikacji na użycie mikrofonu w ustawieniach telefonu</string>
+    <string name="voice_old_android">Zamiana mowy na tekst wymaga Androida 12 lub nowszego</string>
+    <string name="voice_unavailable">Rozpoznawanie mowy w tym języku jest niedostępne na tym telefonie.</string>
+    <string name="voice_download_failed">Nie udało się pobrać modelu mowy. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="voice_record_failed">Nagranie się nie udało. Spróbuj jeszcze raz.</string>
+    <string name="voice_failed">Nie udało się zamienić nagrania na tekst. Nagranie zostało zachowane.</string>
+    <string name="voice_empty">Nie rozpoznano żadnych słów. Nagranie zostało zachowane.</string>
+    <string name="voice_list_hint">Zacznij od „zrób listę” i podaj produkty, a powstanie lista do odhaczania.</string>
 </resources>

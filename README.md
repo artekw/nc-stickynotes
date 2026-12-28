@@ -18,6 +18,7 @@ Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Next
 - **Zaznaczanie wielu notatek** przytrzymaniem karty i **sortowanie** według daty edycji lub tytułu
 - **Formatowanie Markdown na żywo**: znaczniki widać tylko w linii, którą piszesz
 - **Pasek formatowania** z cofaniem i ponawianiem zmian
+- **Dyktowanie**: nagranie zamienia się w tekst w telefonie, a po słowach „zrób listę” w listę do odhaczania
 - **Zdjęcia** z aparatu, galerii i przez „Udostępnij”
 - **Przypomnienia** jednorazowe, codzienne, tygodniowe, miesięczne i roczne
 - **Widżety**: „Notatki” (wszystkie, przypięte albo jedna etykieta) i „Notatka”, w której odhaczasz listę na ekranie głównym
@@ -62,6 +63,14 @@ Komunikat „Nie znaleziono API” oznacza zwykle, że aplikacja Notes nie jest 
 - **Etykiety:** dodanie kolejnej nie przenosi pliku. Gdy usuniesz pierwszą, plik trafia do folderu następnej. Karteczki 1.7 i starsze pokazują komentarz z kolejnymi etykietami jako tekst.
 - **Konflikty:** gdy ta sama notatka zmieni się w dwóch miejscach naraz, zostają obie wersje, a lokalna dostaje dopisek „(konflikt)”.
 - **Zdjęcia** są zmniejszane do 2048 px i tracą dane EXIF, także położenie. Usunięcie zdjęcia z notatki nie kasuje pliku w Nextcloud; znika on razem z notatką.
+
+## Dyktowanie
+
+Stuknij mikrofon w notatce i mów. Tekst trafia na koniec notatki, a nagranie jest potem usuwane.
+
+- **Lista:** zacznij od „zrób listę” i podaj produkty. „Zrób listę zakupów” i „zrób listę zadań” wpisują też tytuł, jeśli jest pusty. Gdy nazwa się rozpadnie (np. „ser feta”), mów między produktami „przecinek”.
+- **Wymagania:** Android 12 lub nowszy i telefon obsługiwany przez [ML Kit](https://developers.google.com/ml-kit/genai/speech-recognition/android). Za pierwszym razem może pobrać się model mowy.
+- **Prywatność:** nagranie i tekst są przetwarzane w telefonie i nie trafiają do Google. Biblioteka ML Kit wysyła do Google [dane o swoim działaniu i użyciu](https://developers.google.com/ml-kit/terms).
 
 ## Import z Joplin
 

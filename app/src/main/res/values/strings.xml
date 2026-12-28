@@ -186,4 +186,22 @@
     <string name="error_server">Server error (%1$d)</string>
     <string name="conflict">%1$s (conflict)</string>
     <string name="import_help">In Joplin, export your notes to a JEX file:\n\n• phone: Configuration → Import and Export\n• computer: File → Export all → JEX\n\nNotebooks become labels, and tags are added at the end of notes. Nothing changes in Joplin.</string>
+    <string name="voice_note">Record and transcribe</string>
+    <string name="voice_preparing">Preparing speech recognition…</string>
+    <string name="voice_downloading">Downloading the speech model: %1$s</string>
+    <string name="voice_recording">Recording %1$s</string>
+    <string name="voice_transcribing">Transcribing the recording…</string>
+    <string name="voice_recorded">The recording is waiting to be transcribed.</string>
+    <string name="voice_stop">Stop and transcribe</string>
+    <string name="voice_transcribe">Transcribe</string>
+    <string name="voice_discard">Discard recording</string>
+    <string name="voice_interrupt">Interrupt</string>
+    <string name="voice_no_permission">To record, allow the app to use the microphone in the phone settings</string>
+    <string name="voice_old_android">Transcription requires Android 12 or newer</string>
+    <string name="voice_unavailable">Speech recognition in this language is not available on this phone.</string>
+    <string name="voice_download_failed">Could not download the speech model. Check the connection and try again.</string>
+    <string name="voice_record_failed">Recording failed. Please try again.</string>
+    <string name="voice_failed">Could not transcribe the recording. The recording was kept.</string>
+    <string name="voice_empty">No words were recognized. The recording was kept.</string>
+    <string name="voice_list_hint">Start with “make a list” and name the items to get a checklist.</string>
 </resources>
