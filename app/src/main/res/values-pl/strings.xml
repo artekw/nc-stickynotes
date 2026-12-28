@@ -127,7 +127,9 @@
     <string name="error_login">Nextcloud odrzucił logowanie — zaloguj się ponownie</string>
     <string name="error_no_api">Nie znaleziono API — sprawdź adres i czy w Nextcloud jest zainstalowana aplikacja Notes</string>
     <string name="error_locked">Plik notatki jest zablokowany na serwerze — spróbuję później</string>
-    <string name="error_note_locked">Notatka „%s” jest zablokowana w Nextcloud, pewnie otwarta w przeglądarce. Zmiana jest bezpieczna w telefonie, wyślę ją później.</string>
+    <string name="error_note_locked">Notatka „%s” jest zablokowana w Nextcloud, pewnie przez edytor w przeglądarce. Zmiana jest bezpieczna w telefonie. Jeśli nikt jej tam teraz nie edytuje, możesz ją odblokować.</string>
+    <string name="unlock">Odblokuj</string>
+    <string name="unlock_failed">Nextcloud nie pozwolił odblokować notatki „%1$s” (błąd %2$d). Zmiana jest bezpieczna w telefonie, wyślę ją później.</string>
     <string name="error_maintenance">Nextcloud jest w trybie konserwacji</string>
     <string name="error_storage">Brak miejsca w Nextcloud</string>
     <string name="error_response">Serwer zwrócił nieoczekiwaną odpowiedź</string>

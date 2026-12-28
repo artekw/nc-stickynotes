@@ -49,6 +49,9 @@ class Repo(
     })
     val syncing = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
+
+    /** Notatka, o której mówi [error], gdy blokuje ją serwer. */
+    val locked = MutableStateFlow<LockedError?>(null)
     val loggingIn = MutableStateFlow(false)
     private var loginJob: Job? = null
 
@@ -274,6 +277,7 @@ class Repo(
                 images.clearCache()
                 account.value = null
                 error.value = null
+                locked.value = null
                 try { Api(a).revokePassword() } catch (_: IOException) { }
             }
         }
@@ -299,8 +303,24 @@ class Repo(
                 images.clean(select("content LIKE '%local:%'").flatMapTo(HashSet()) { images(it.content) })
             }
             error.value = problem?.let { errorText(context, it) }
+            locked.value = problem as? LockedError
             syncing.value = false
             problem == null
+        }
+    }
+
+    /** Tylko na życzenie: ktoś może właśnie pisać w przeglądarce. Zmianę zapisaną tam wcześniej wykryje etag, jak zwykły konflikt. */
+    suspend fun unlock() = withContext(NonCancellable + Dispatchers.IO) {
+        val note = locked.value ?: return@withContext
+        val refused = try {
+            Api(account.value ?: return@withContext).unlock(note.remoteId ?: return@withContext)
+            null
+        } catch (e: IOException) {
+            e
+        }
+        sync()
+        if (refused is HttpError && locked.value?.remoteId == note.remoteId) {
+            error.value = context.getString(R.string.unlock_failed, note.title, refused.code)
         }
     }
 
@@ -355,7 +375,7 @@ class Repo(
                 if (n.deleted) pushDelete(api, n) else pushEdit(api, n)
             } catch (e: HttpError) {
                 if (e.code == 401) throw e
-                first = first ?: if (e.code == 423) LockedError(n.title.ifBlank { deriveTitle(n.content) }) else e
+                first = first ?: if (e.code == 423) LockedError(n.title.ifBlank { deriveTitle(n.content) }, n.remoteId) else e
             } catch (e: UploadError) {
                 first = first ?: e
             }

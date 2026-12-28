@@ -314,8 +314,13 @@ class SyncTest(private val real: Boolean) {
         assertTrue(repo.error.value!!, "„a nowe”" in repo.error.value!! || "“a nowe”" in repo.error.value!!)
         assertEquals(setOf("a", "b nowe"), remote().map { it.getString("content") }.toSet())
         assertEquals(setOf("a nowe", "b nowe"), local().map { it.content }.toSet())
-        fake.locked = null
-        sync()
+        fake.unlockable = false
+        runBlocking { repo.unlock() }
+        assertTrue(repo.error.value!!, "412" in repo.error.value!!)
+        assertEquals("a nowe", local().single { it.dirty > 0 }.content)
+        fake.unlockable = true
+        runBlocking { repo.unlock() }
+        assertNull(repo.locked.value)
         assertEquals(setOf("a nowe", "b nowe"), remote().map { it.getString("content") }.toSet())
         assertNull(repo.error.value)
     }
@@ -382,6 +387,7 @@ class FakeNotes {
     @Volatile var broken: Int? = null
     @Volatile var noUploads = false
     @Volatile var locked: Long? = null
+    @Volatile var unlockable = true
     private val files = HashMap<String, ByteArray>()
     private val notes = sortedMapOf<Long, JSONObject>()
     private val touched = HashMap<Long, Long>()
@@ -399,6 +405,7 @@ class FakeNotes {
                     200 to """{"poll":{"token":"t","endpoint":"$url/poll"},"login":"$url/flow"}"""
                 x.requestURI.path == "/poll" ->
                     if (polls++ == 0) 404 to "[]" else 200 to """{"server":"$url","loginName":"ala","appPassword":"tajne"}"""
+                "/files_lock/" in x.requestURI.path -> if (unlockable && id == locked) { locked = null; 200 to "{}" } else 412 to "{}"
                 "/attachment/" in x.requestURI.path && x.requestMethod == "POST" -> if (noUploads || id !in notes) 404 to "{}" else {
                     val latin = String(raw, Charsets.ISO_8859_1)
                     val name = ".attachments.$id/" + latin.substringAfter("filename=\"").substringBefore("\"")
