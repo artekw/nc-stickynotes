@@ -65,13 +65,15 @@ The message “API not found” usually means that the Notes app is not installe
 - **Archive:** the folder is called `Archiwum` (Polish for “archive”) in every language, so phones set to different languages share the same archive.
 - **Labels:** adding another label does not move the file. If you remove the first label, the file moves to the folder of the next one. Versions 1.7 and older show the comment with further labels as text.
 - **Conflicts:** if the same note changes in two places at once, both versions are kept, and “(conflict)” is added to the title of the local one.
+- **Locks:** a note opened in the Nextcloud editor in a browser may be locked, sometimes even after the tab is closed. Your change then waits on the phone. If nobody is editing the note in the browser anymore, tap **Unlock** in the message above the list.
 - **Photos** are scaled down to 2048 px and lose their EXIF data, including location. Removing a photo from a note does not delete the file in Nextcloud; it is deleted together with the note.
 
 ## Dictation
 
-Tap the microphone in a note and speak. The text is added at the end of the note, and the recording is then deleted.
+Tap the microphone in a note and speak. The text is added at the end of the note, and the recording is then deleted. If turning it into text fails, the recording is kept and you can try again.
 
-- **Checklist:** start with “make a list” and name the items. “Make a shopping list” also fills in the title if it is empty. Say “comma” or “and” between items to separate them.
+- **Checklist:** start with “make a list” and name the items. “Make a shopping list” also fills in the title if it is empty. Say “comma” or “and” between items to separate them. If the note ends with a checklist, the new items are added to it.
+- **Language:** the same as the app's language.
 - **Requirements:** Android 12 or newer and a phone supported by [ML Kit](https://developers.google.com/ml-kit/genai/speech-recognition/android). A speech model may be downloaded the first time.
 - **Privacy:** the recording and the text are processed on the phone and are not sent to Google. The ML Kit library sends Google [data about its performance and usage](https://developers.google.com/ml-kit/terms).
 
