@@ -1,7 +1,5 @@
 package pl.karteczki
 
-import android.content.Context
-import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -35,7 +33,7 @@ private fun http(
         c.connectTimeout = 15_000
         c.readTimeout = 60_000
         c.instanceFollowRedirects = false // nie wysyłaj hasła pod inny adres
-        c.setRequestProperty("User-Agent", local("Karteczki", "StickyNotes") + " (Android)") // tak nazwie się hasło aplikacji w Nextcloud
+        c.setRequestProperty("User-Agent", local("Karteczki", "StickyNotes") + " ($PLATFORM)") // tak nazwie się hasło aplikacji w Nextcloud
         c.setRequestProperty("Accept", "application/json")
         c.setRequestProperty("OCS-APIRequest", "true")
         if (account != null) {
@@ -87,7 +85,7 @@ class Api(private val account: Account) {
     }
 
     fun download(remoteId: Long, path: String): ByteArray =
-        http("GET", "$attachments/$remoteId?path=" + URLEncoder.encode(Uri.decode(path), "UTF-8"), account).bytes
+        http("GET", "$attachments/$remoteId?path=" + URLEncoder.encode(decodeUri(path), "UTF-8"), account).bytes
 
     fun revokePassword() { http("DELETE", "${account.server}/ocs/v2.php/core/apppassword", account) }
 }

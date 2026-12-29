@@ -1,9 +1,5 @@
 package pl.karteczki
 
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -32,33 +28,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.edit
-import androidx.core.net.toUri
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 import java.time.LocalDateTime
 import java.util.UUID
 
@@ -79,9 +64,9 @@ fun Root(repo: Repo, shared: Opened?, onSharedOpened: () -> Unit) {
             onSharedOpened()
         }
     }
-    LifecycleStartEffect(Unit) {
+    WhileActive(Unit) {
         val job = scope.launch { repo.sync() }
-        onStopOrDispose { job.cancel() }
+        return@WhileActive { job.cancel() }
     }
 
     val id = openId
@@ -118,7 +103,7 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    val prefs = remember { context.prefs("ui") }
     var grid by remember { mutableStateOf(prefs.getBoolean("grid", true)) }
     var archive by rememberSaveable { mutableStateOf(false) }
     var label by rememberSaveable { mutableStateOf<String?>(null) }
@@ -200,7 +185,9 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
                 Grid(repo, visible, grid, chosen.mapTo(HashSet()) { it.id }, { id ->
                     if (chosen.isEmpty()) open(id, "") else selected = if (id in selected) selected - id else selected + id
                 }, { selected = selected + it }) {
-                    Header(label ?: stringResource(if (archive) R.string.archive else R.string.notes), grid, sort, {
+                    // Myszą nie da się pociągnąć listy w dół, więc na komputerze jest przycisk.
+                    val refresh: () -> Unit = { if (account == null) accountDialog = true else scope.launch { repo.sync() } }
+                    Header(label ?: stringResource(if (archive) R.string.archive else R.string.notes), grid, sort, refresh.takeIf { DESKTOP }, {
                         sort = it
                         prefs.edit { putString("sort", it) }
                     }, { scope.launch { drawer.open() } }) {
@@ -250,9 +237,9 @@ private fun Home(repo: Repo, snackbar: SnackbarHostState, open: (id: String, lab
 @Composable
 private fun SettingsSheet(import: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
-    val activity = LocalActivity.current
-    val prefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
-    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    val applyTheme = themeChanger()
+    val prefs = remember { context.prefs("ui") }
+    val version = remember { context.versionName }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
             Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineSmall)
@@ -260,7 +247,7 @@ private fun SettingsSheet(import: () -> Unit, close: () -> Unit) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((id, name) in THEMES) FilterChip(prefs.getString("theme", "") == id, {
                     prefs.edit { putString("theme", id) }
-                    activity?.recreate()
+                    applyTheme()
                 }, { Text(stringResource(name)) }, shape = CircleShape)
             }
             SectionTitle(stringResource(R.string.import_title), null, Modifier.padding(top = 20.dp, bottom = 4.dp))
@@ -272,20 +259,16 @@ private fun SettingsSheet(import: () -> Unit, close: () -> Unit) {
                 Text(stringResource(R.string.import_joplin), style = MaterialTheme.typography.bodyLarge)
             }
             SectionTitle(stringResource(R.string.about), null, Modifier.padding(top = 20.dp, bottom = 8.dp))
-            Text(stringResource(R.string.app_version, stringResource(R.string.app_name), version.orEmpty()))
+            Text(stringResource(R.string.app_version, stringResource(R.string.app_name), version))
         }
     }
 }
 
 @Composable
 private fun ImportDialog(repo: Repo, asked: Boolean, close: () -> Unit) {
-    val context = LocalContext.current.applicationContext
+    val context = LocalContext.current
     val state by repo.importing.collectAsStateWithLifecycle()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) repo.startImport(File(context.cacheDir, "joplin")) {
-            context.contentResolver.openInputStream(uri) ?: throw IOException(context.getString(R.string.cannot_open_file))
-        }
-    }
+    val pick = rememberFilePicker { open -> repo.startImport(File(context.cacheDir, "joplin"), open) }
     val s = state
     fun dismiss() {
         if (s?.running == true) return
@@ -301,7 +284,7 @@ private fun ImportDialog(repo: Repo, asked: Boolean, close: () -> Unit) {
             }
         },
     ) else if (asked) AlertDialog(
-        ::dismiss, { TextButton({ close(); picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.choose_file)) } }, // .jex nie ma własnego typu MIME
+        ::dismiss, { TextButton({ close(); pick() }) { Text(stringResource(R.string.choose_file)) } },
         title = { Text(stringResource(R.string.import_dialog)) }, dismissButton = { TextButton(::dismiss) { Text(stringResource(R.string.cancel)) } },
         text = {
             Text(stringResource(R.string.import_help))
@@ -314,7 +297,7 @@ private fun DrawerItem(text: String, icon: Int, selected: Boolean, tint: Color =
     NavigationDrawerItem({ Text(text) }, selected, click, icon = { Glyph(icon, null, tint, 20.dp) }, shape = RoundedCornerShape(14.dp))
 
 @Composable
-private fun Header(title: String, grid: Boolean, sort: String, setSort: (String) -> Unit, menu: () -> Unit, toggle: () -> Unit) {
+private fun Header(title: String, grid: Boolean, sort: String, refresh: (() -> Unit)?, setSort: (String) -> Unit, menu: () -> Unit, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f, fill = false).semantics { heading() }, MaterialTheme.colorScheme.onBackground,
@@ -325,6 +308,7 @@ private fun Header(title: String, grid: Boolean, sort: String, setSort: (String)
                 }
             }
         }
+        if (refresh != null) IconButton(refresh) { Glyph(R.drawable.ic_refresh_cw, stringResource(R.string.sync)) }
         var open by remember { mutableStateOf(false) }
         Box {
             IconButton({ open = true }) { Glyph(R.drawable.ic_arrow_up_down, stringResource(R.string.sorting)) }
@@ -406,7 +390,7 @@ private fun Grid(
 ) {
     val (pinned, others) = notes.partition { it.favorite }
     LazyVerticalStaggeredGrid(
-        if (grid) StaggeredGridCells.Adaptive(150.dp) else StaggeredGridCells.Fixed(1), Modifier.fillMaxSize(),
+        if (grid) StaggeredGridCells.Adaptive(CARD_WIDTH) else StaggeredGridCells.Fixed(1), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 130.dp),
         verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -436,7 +420,7 @@ private fun Card(repo: Repo, note: Note, chosen: Boolean, open: (String) -> Unit
         val cover = remember(note.content) { images(note.content).firstOrNull() }
         Column(
             Modifier.noteBackground(t, 48.dp).semantics { if (chosen) selected = true }
-                .combinedClickable(onLongClickLabel = stringResource(R.string.select), onLongClick = { select(note.id) }) { open(note.id) },
+                .combinedClickable(onLongClickLabel = stringResource(R.string.select), onLongClick = { select(note.id) }) { open(note.id) }.secondaryClick { select(note.id) },
         ) {
             if (cover != null) Picture(repo, note.remoteId, cover, 800, Modifier.fillMaxWidth().height(140.dp), t)
             Column(Modifier.padding(14.dp), Arrangement.spacedBy(6.dp)) {
@@ -511,7 +495,7 @@ fun Picture(repo: Repo, remoteId: Long?, path: String, max: Int, modifier: Modif
     }
     Box(modifier.background(t.chip), Alignment.Center) {
         val b = bitmap?.getOrNull()
-        if (b != null) Image(remember(b) { b.asImageBitmap() }, stringResource(R.string.photo), Modifier.fillMaxSize(), contentScale = scale)
+        if (b != null) Image(remember(b) { b.toImage() }, stringResource(R.string.photo), Modifier.fillMaxSize(), contentScale = scale)
         else if (bitmap != null) Glyph(R.drawable.ic_image_off, stringResource(R.string.photo_failed), t.muted)
     }
 }
@@ -554,7 +538,7 @@ private fun AccountDialog(repo: Repo, account: Account?, close: () -> Unit) {
             }
         },
         confirmButton = {
-            val login = { repo.login(url!!) { context.startActivity(Intent(Intent.ACTION_VIEW, it.toUri())) } }
+            val login = { repo.login(url!!) { context.openUrl(it) } }
             if (waiting) TextButton(repo::cancelLogin) { Text(stringResource(R.string.cancel)) }
             else Button(login, enabled = url != null) { Text(stringResource(if (account == null) R.string.login else R.string.login_again)) }
         },
@@ -564,3 +548,7 @@ private fun AccountDialog(repo: Repo, account: Account?, close: () -> Unit) {
         },
     )
 }
+
+/** Notatka do pokazania; [label] i [list] liczą się tylko, gdy jeszcze nie istnieje. */
+data class Opened(val id: String, val label: String = "", val list: Boolean = false)
+

@@ -29,6 +29,7 @@
     <string name="cancel">Anuluj</string>
     <string name="menu">Menu</string>
     <string name="sorting">Sortowanie</string>
+    <string name="sync">Synchronizuj</string>
     <string name="show_list">Pokaż jako listę</string>
     <string name="show_grid">Pokaż jako siatkę</string>
     <string name="clear_selection">Anuluj zaznaczenie</string>

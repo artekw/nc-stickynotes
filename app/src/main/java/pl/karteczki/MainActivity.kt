@@ -13,7 +13,6 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 import java.util.UUID
 
 class MainActivity : ThemedActivity() {
@@ -59,19 +58,5 @@ class MainActivity : ThemedActivity() {
         const val NEW = "pl.karteczki.NEW"
         const val NEW_LIST = "pl.karteczki.NEW_LIST"
         const val LABEL = "pl.karteczki.LABEL"
-    }
-}
-
-/** Notatka do pokazania; [label] i [list] liczą się tylko, gdy jeszcze nie istnieje. */
-data class Opened(val id: String, val label: String = "", val list: Boolean = false)
-
-/** Pomija pliki, których nie da się odczytać jako obraz. */
-fun importAll(repo: Repo, uris: List<Uri>): List<String> = uris.take(20).mapNotNull {
-    try {
-        repo.images.import(it)
-    } catch (_: IOException) {
-        null
-    } catch (_: SecurityException) {
-        null
     }
 }

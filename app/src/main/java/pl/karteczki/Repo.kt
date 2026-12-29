@@ -1,11 +1,5 @@
 package pl.karteczki
 
-import android.content.Context
-import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
-import androidx.core.content.edit
-import androidx.core.database.sqlite.transaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,8 +28,8 @@ class Repo(
     val images = Images(context)
 
     // "id notatki/local:…" -> ścieżka na serwerze; otwarty edytor może jeszcze używać nazwy lokalnej
-    private val uploaded = context.getSharedPreferences("uploaded", Context.MODE_PRIVATE)
-    private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+    private val uploaded = context.prefs("uploaded")
+    private val prefs = context.prefs("account")
 
     // Jeden wątek bazy: zapisy z edytora wykonują się w kolejności zlecenia.
     private val db = Dispatchers.IO.limitedParallelism(1)

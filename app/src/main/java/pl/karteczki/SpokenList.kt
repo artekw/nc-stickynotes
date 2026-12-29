@@ -74,3 +74,10 @@ private fun agrees(noun: String, adjective: String): Boolean = when {
     adjective.last() in "yi" -> noun.last() !in "aąeęioóuy"
     else -> true // „ogórków kiszonych”
 }
+
+/** Dyktowana lista przedłuża listę z końca notatki; poza tym nowy tekst to osobny akapit. */
+fun appendText(content: String, text: String): String {
+    if (content.isBlank()) return text
+    val same = Line.parse(text.substringBefore("\n")).checked != null && Line.parse(content.trimEnd().substringAfterLast("\n")).checked != null
+    return content.trimEnd() + (if (same) "\n" else "\n\n") + text
+}

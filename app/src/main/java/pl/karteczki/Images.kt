@@ -1,12 +1,5 @@
 package pl.karteczki
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.ImageDecoder
-import android.net.Uri
-import android.util.LruCache
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -47,31 +40,17 @@ class Images(private val context: Context) {
     fun newLocal() = "local:${UUID.randomUUID()}.jpg"
 
     /** Zmniejsza i zapisuje jako JPEG; przy okazji znika EXIF, czyli też położenie GPS. */
-    fun import(uri: Uri): String {
-        if (uri.scheme != "content") throw IOException("Niedozwolony adres") // file:// mógłby wskazać nasze prywatne pliki
-        return import(ImageDecoder.createSource(context.contentResolver, uri))
-    }
+    fun import(uri: Uri) = save(context.imageSource(uri))
 
-    fun import(file: File) = import(ImageDecoder.createSource(file))
+    fun import(file: File) = save(imageSource(file))
 
-    private fun import(from: ImageDecoder.Source): String {
-        val source = decode(from, 2048)
-        val flat = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-        Canvas(flat).apply { drawColor(Color.WHITE) }.drawBitmap(source, 0f, 0f, null)
-        return newLocal().also { path -> file(path).outputStream().use { flat.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
-    }
-
-    private fun decode(source: ImageDecoder.Source, max: Int): Bitmap = ImageDecoder.decodeBitmap(source) { d, info, _ ->
-        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        val side = maxOf(info.size.width, info.size.height)
-        if (side > max) d.setTargetSize((info.size.width * max / side).coerceAtLeast(1), (info.size.height * max / side).coerceAtLeast(1))
-    }
+    private fun save(from: ImageSource): String = newLocal().also { saveJpeg(decodeImage(from, 2048), file(it)) }
 
     /** null = nie ma w telefonie i nie da się teraz pobrać. */
     fun load(path: String, max: Int, download: () -> ByteArray?): Bitmap? = memory["$max $path"] ?: try {
         val file = file(path)
         if (!file.exists() && !isLocal(path)) download()?.let { store(path, it) }
-        if (file.exists()) decode(ImageDecoder.createSource(file), max).also { memory.put("$max $path", it) } else null
+        if (file.exists()) decodeImage(imageSource(file), max).also { memory.put("$max $path", it) } else null
     } catch (_: IOException) {
         null
     }
@@ -91,5 +70,16 @@ class Images(private val context: Context) {
     fun clearCache() {
         cache.listFiles().orEmpty().forEach(File::delete)
         memory.evictAll()
+    }
+}
+
+/** Pomija pliki, których nie da się odczytać jako obraz. */
+fun importAll(repo: Repo, uris: List<Uri>): List<String> = uris.take(20).mapNotNull {
+    try {
+        repo.images.import(it)
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
     }
 }

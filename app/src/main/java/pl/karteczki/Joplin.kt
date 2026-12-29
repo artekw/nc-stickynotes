@@ -1,8 +1,6 @@
 package pl.karteczki
 
-import android.content.Context
 import androidx.annotation.StringRes
-import androidx.core.text.HtmlCompat
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
@@ -109,7 +107,7 @@ suspend fun Repo.importJoplin(temp: File, progress: (String) -> Unit, open: () -
             temp.outputStream().use { data.copyTo(it) }
             try {
                 pictures[id] = images.import(temp)
-            } catch (_: android.graphics.ImageDecoder.DecodeException) {
+            } catch (_: BadImage) {
                 // np. SVG: zostanie sama nazwa, jak przy innych załącznikach
             } finally {
                 temp.delete()
@@ -128,7 +126,7 @@ suspend fun Repo.importJoplin(temp: File, progress: (String) -> Unit, open: () -
 
     val converted = notes.mapNotNull { (id, n) ->
         var body = n.body.replace(IMG_TAG) { link(it.groupValues[1], "") }.replace(LINK) { link(it.groupValues[2], it.groupValues[1]) }
-        if (n["markup_language"] == "2") body = HtmlCompat.fromHtml(body, HtmlCompat.FROM_HTML_MODE_LEGACY).toString().trim()
+        if (n["markup_language"] == "2") body = htmlToText(body).trim()
         val tagLine = noteTags[id].orEmpty().filterNotNull().filter { it.isNotBlank() }.sorted().joinToString(" ") { "#" + it.trim().replace(' ', '-') }
         if (tagLine.isNotEmpty()) body = splitImages(body).let { (text, tail) -> (if (text.isBlank()) "" else text.trimEnd() + "\n\n") + tagLine + (if (tail.isEmpty()) "" else "\n\n" + tail.trim()) }
         var title = n.title
