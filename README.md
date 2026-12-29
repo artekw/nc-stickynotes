@@ -32,6 +32,18 @@ Notatnik na Androida w stylu Google Keep, który synchronizuje się z Twoim Next
   <img src="docs/widget-notatka.png" width="30%" alt="Widżet Notatka z listą">
 </p>
 
+## Na Linuksie
+
+<img src="docs/linux.png" width="70%" alt="Karteczki w Cinnamon: lista notatek i menu ikony w zasobniku">
+
+Ten sam program działa na komputerze: te same notatki, etykiety, przypomnienia i zdjęcia. Bez dyktowania i widżetów.
+
+- **Zasobnik:** zamknięcie okna chowa Karteczki do ikony w zasobniku. Kliknięcie ją otwiera, a w menu są nowa notatka, nowa lista, synchronizacja i **Zakończ**.
+- **Przypomnienia** pokazują się, gdy program działa. Aby startował z komputerem, dodaj do programów startowych `/opt/karteczki/bin/Karteczki --tray`.
+- **Klawisze:** Ctrl+N to nowa notatka, Esc wraca do listy. Prawy przycisk myszy zaznacza kartę.
+- **Instalacja (Fedora):** `sudo dnf install ./karteczki-1.9-1.x86_64.rpm`
+- **Dane** leżą w `~/.local/share/karteczki`, razem z hasłem aplikacji w pliku dostępnym tylko dla Ciebie.
+
 ## Wymagania
 
 - Android 9 lub nowszy
@@ -100,10 +112,18 @@ Potrzebne są JDK 21 i Android SDK (zmienna `ANDROID_HOME`), albo po prostu Andr
 
 APK trafia do `app/build/outputs/apk/release/`. Podpisuje go lokalny klucz debug, więc przed publikacją podstaw własny. Aktualizacja zainstaluje się na starszej wersji tylko wtedy, gdy obie mają ten sam podpis.
 
+Paczka dla Linuksa (potrzebny jest też `rpmbuild`) trafia do `desktop/build/compose/binaries/main/rpm/`:
+
+```sh
+./gradlew :desktop:packageRpm
+```
+
+Moduł `desktop` kompiluje te same pliki z `app/src/main/java`. Różnice między systemami są w `Platform.kt` (Android) i `Linux.kt`.
+
 ## Testy
 
 ```sh
-./gradlew testDebugUnitTest
+./gradlew testDebugUnitTest :desktop:test
 ```
 
 Działają bez emulatora, na atrapie API. Aby scenariusze synchronizacji przeszły też na prawdziwym serwerze, ustaw `NC_URL`, `NC_USER` i `NC_PASSWORD`.

@@ -4,10 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
-import android.content.Context
-import android.content.res.Configuration
-import androidx.activity.ComponentActivity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,21 +25,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-@OptIn(ExperimentalTextApi::class)
-private fun font(res: Int, weight: Int, style: FontStyle = FontStyle.Normal) =
-    Font(res, FontWeight(weight), style, variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 
 private val Sans = FontFamily(
     font(R.font.dm_sans, 400), font(R.font.dm_sans, 500), font(R.font.dm_sans, 600), font(R.font.dm_sans, 700),
@@ -81,25 +69,9 @@ val Dark = darkColorScheme(
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) =
-    MaterialTheme(if (isSystemInDarkTheme()) Dark else Light, typography = Type, content = content)
+    MaterialTheme(if (isDark()) Dark else Light, typography = Type, content = content)
 
 val THEMES = listOf("" to R.string.theme_system, "light" to R.string.theme_light, "dark" to R.string.theme_dark)
-
-/** Motyw z ustawień podmieniamy w konfiguracji okna, więc obejmuje też paski systemowe i wybór daty. */
-abstract class ThemedActivity : ComponentActivity() {
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(base)
-        val night = when (base.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("theme", "")) {
-            "light" -> Configuration.UI_MODE_NIGHT_NO
-            "dark" -> Configuration.UI_MODE_NIGHT_YES
-            else -> return
-        }
-        applyOverrideConfiguration(Configuration().apply {
-            fontScale = 0f // 0 = bez zmiany; inaczej zniknąłby rozmiar czcionki z ustawień telefonu
-            uiMode = night
-        })
-    }
-}
 
 private const val LINES = -1
 private const val WAVES = -2
@@ -136,7 +108,7 @@ class Tones(val bg: Color, val text: Color, val pattern: Int) {
 }
 
 @Composable
-fun tones(id: String) = noteTones(id, isSystemInDarkTheme())
+fun tones(id: String) = noteTones(id, isDark())
 
 fun noteTones(id: String, dark: Boolean): Tones {
     val c = (COLORS + PATTERNS).find { it.id == id } ?: COLORS[0]
@@ -192,5 +164,5 @@ fun CheckMark(checked: Boolean, color: Color, size: Dp) {
 @Composable
 fun labelColor(label: String): Color {
     val hue = (label.hashCode() and 0xFFFF) % 360f
-    return if (isSystemInDarkTheme()) Color.hsl(hue, 0.6f, 0.72f) else Color.hsl(hue, 0.55f, 0.38f)
+    return if (isDark()) Color.hsl(hue, 0.6f, 0.72f) else Color.hsl(hue, 0.55f, 0.38f)
 }

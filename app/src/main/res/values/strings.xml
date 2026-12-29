@@ -29,6 +29,7 @@
     <string name="cancel">Cancel</string>
     <string name="menu">Menu</string>
     <string name="sorting">Sort</string>
+    <string name="sync">Sync now</string>
     <string name="show_list">Show as list</string>
     <string name="show_grid">Show as grid</string>
     <string name="clear_selection">Clear selection</string>

@@ -34,6 +34,18 @@ On phones set to Polish, the app is in Polish and is called Karteczki. It is the
   <img src="docs/en/widget-note.png" width="30%" alt="Note widget with a checklist">
 </p>
 
+## On Linux
+
+<img src="docs/linux.png" width="70%" alt="The app in Cinnamon: note list and the tray icon menu">
+
+The same app runs on your computer, with the same notes, labels, reminders and photos. Dictation and widgets are Android only.
+
+- **Tray:** closing the window hides the app to its tray icon. Click the icon to bring it back; its menu has new note, new list, sync and **Quit**.
+- **Reminders** show up while the app is running. To start it with your computer, add `/opt/karteczki/bin/Karteczki --tray` to startup applications.
+- **Keys:** Ctrl+N makes a new note, Esc goes back to the list. Right-click selects a card.
+- **Install (Fedora):** `sudo dnf install ./karteczki-1.9-1.x86_64.rpm`
+- **Data** is in `~/.local/share/karteczki`, including the app password in a file only you can read.
+
 ## Requirements
 
 - Android 9 or newer
@@ -103,10 +115,18 @@ You need JDK 21 and the Android SDK (the `ANDROID_HOME` variable), or simply And
 
 The APK is written to `app/build/outputs/apk/release/`. It is signed with the local debug key, so use your own key before publishing. An update installs over an older version only if both have the same signature.
 
+The Linux package (also needs `rpmbuild`) ends up in `desktop/build/compose/binaries/main/rpm/`:
+
+```sh
+./gradlew :desktop:packageRpm
+```
+
+The `desktop` module compiles the same files from `app/src/main/java`. Platform differences live in `Platform.kt` (Android) and `Linux.kt`.
+
 ## Tests
 
 ```sh
-./gradlew testDebugUnitTest
+./gradlew testDebugUnitTest :desktop:test
 ```
 
 They run without an emulator, against a fake API. To run the sync scenarios against a real server as well, set `NC_URL`, `NC_USER` and `NC_PASSWORD`.

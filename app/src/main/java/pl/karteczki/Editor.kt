@@ -1,21 +1,5 @@
 package pl.karteczki
 
-import android.Manifest
-import android.app.DatePickerDialog
-import android.app.NotificationManager
-import android.app.TimePickerDialog
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.os.SystemClock
-import android.provider.Settings
-import android.text.format.DateFormat
-import android.text.format.DateUtils
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,14 +39,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.state.ToggleableState
@@ -77,15 +59,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
-import androidx.core.net.toUri
-import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -139,7 +117,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
     }
 
     // Edytor trzyma notatkę tylko, gdy jest widoczny; po powrocie do aplikacji wczytuje świeżą wersję.
-    LifecycleStartEffect(id) {
+    WhileActive(id) {
         val job = scope.launch {
             val n = repo.open(id) ?: Note(id = id, label = newLabel, content = if (newList) "- [ ] " else "")
             val (body, images) = splitImages(n.content)
@@ -152,7 +130,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
             saved = n
             loaded = true
         }
-        onStopOrDispose {
+        return@WhileActive {
             job.cancel()
             loaded = false
             flush()
@@ -170,33 +148,18 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
             snapshotFlow { loaded }.first { it } // po powrocie z aparatu notatka dopiero się wczytuje
             tail = paths.fold(tail, ::addImage)
             state = state?.copy(modified = now())
-            if (paths.size < uris.size) Toast.makeText(context, R.string.photo_unreadable, Toast.LENGTH_LONG).show()
+            if (paths.size < uris.size) context.toast(R.string.photo_unreadable)
         }
     }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20), ::attach)
-    var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) attach(listOfNotNull(photo)) }
-
+    val pictures = rememberPicturePicker(::attach)
     var voice by rememberSaveable { mutableStateOf(false) }
-    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) voice = true else Toast.makeText(context, R.string.voice_no_permission, Toast.LENGTH_LONG).show()
-    }
+    val record = rememberVoice { voice = true }
 
     val density = LocalDensity.current
     val note = state ?: return
-    fun takePhoto() {
-        val file = File(context.cacheDir, "camera").apply { mkdirs() }.resolve("photo.jpg")
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        photo = uri
-        try {
-            camera.launch(uri)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, R.string.no_camera, Toast.LENGTH_LONG).show()
-        }
-    }
     /** Szybkie pisanie to jeden krok cofania. */
     fun checkpoint(force: Boolean = false) {
-        val time = SystemClock.uptimeMillis()
+        val time = System.currentTimeMillis()
         if (force || undo.isEmpty() || time - lastEdit > 1000) {
             undo += note
             if (undo.size > 100) undo.removeAt(0)
@@ -304,13 +267,10 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
                     if (!note.readonly) IconButton({ reminderSheet = true }) {
                         Glyph(R.drawable.ic_bell, stringResource(R.string.reminder), if (note.reminder.isEmpty()) t.text else MaterialTheme.colorScheme.primary)
                     }
-                    if (!note.readonly) PictureMenu({ takePhoto() }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                    if (!note.readonly) PictureMenu(pictures) {
                         IconButton(it) { Glyph(R.drawable.ic_image, stringResource(R.string.add_photo)) }
                     }
-                    if (!note.readonly) IconButton({
-                        if (Build.VERSION.SDK_INT < 31) Toast.makeText(context, R.string.voice_old_android, Toast.LENGTH_LONG).show()
-                        else microphone.launch(Manifest.permission.RECORD_AUDIO)
-                    }) { Glyph(R.drawable.ic_mic, stringResource(R.string.voice_note)) }
+                    if (!note.readonly && record != null) IconButton(record) { Glyph(R.drawable.ic_mic, stringResource(R.string.voice_note)) }
                     if (!note.readonly) IconButton({
                         val content = toggleChecklist(note.content)
                         lines = toLines(content).takeIf { l -> l.any { it.checked != null } }
@@ -334,10 +294,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
                         if (!note.readonly && all != null && removeDone(all).size < all.size) DropdownMenuItem({ Text(stringResource(R.string.delete_checked)) }, { menu = false; removeChecked(all) })
                         DropdownMenuItem({ Text(stringResource(R.string.share)) }, {
                             menu = false
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_SUBJECT, note.title)
-                                .putExtra(Intent.EXTRA_TEXT, note.content.take(100_000)) // limit Bindera
-                            context.startActivity(Intent.createChooser(send, null))
+                            context.share(note.title, note.content)
                         })
                     }
                 },
@@ -379,9 +336,9 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
                         }
                     }
                 }
-                val pictures = remember(note.content, tail) { images(note.content + tail) }
-                if (pictures.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    for (path in pictures) key(path) {
+                val shown = remember(note.content, tail) { images(note.content + tail) }
+                if (shown.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    for (path in shown) key(path) {
                         Box(Modifier.size(104.dp).clip(RoundedCornerShape(14.dp)).clickable { viewed = path }) {
                             Picture(repo, note.remoteId, path, 400, Modifier.fillMaxSize(), t)
                             if (!note.readonly) IconButton({
@@ -401,7 +358,11 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
         if (rows == null) {
             Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 8.dp)) {
                 title()
-                Field(note.content, { setContent(it) }, stringResource(R.string.note), style, Modifier.fillMaxWidth(), note.readonly, { active = it(active) })
+                // Na komputerze klika się w puste miejsce pod tekstem, a w nowej notatce od razu pisze.
+                val body = remember { FocusRequester() }
+                if (DESKTOP) LaunchedEffect(Unit) { if ((note.title + note.content).isEmpty()) body.requestFocus() }
+                Field(note.content, { setContent(it) }, stringResource(R.string.note), style,
+                    Modifier.fillMaxWidth().heightIn(min = if (DESKTOP) 320.dp else 0.dp).focusRequester(body), note.readonly, { active = it(active) })
             }
         } else {
             val tree = remember(rows, dragged) { dragged?.let { k -> rows.tree(k).mapTo(HashSet()) { it.key } }.orEmpty() }
@@ -466,7 +427,7 @@ fun Editor(repo: Repo, id: String, newLabel: String, newList: Boolean, close: (I
     if (colorSheet) ColorSheet(note.color, { colorSheet = false }) { state = note.copy(color = it) }
     if (reminderSheet) ReminderSheet(note.reminder, { reminderSheet = false }) { state = note.copy(reminder = it) }
     viewed?.let { Viewer(repo, note.remoteId, it, t) { viewed = null } }
-    if (voice && Build.VERSION.SDK_INT >= 31) VoiceDialog({ voice = false }) { text ->
+    if (voice) VoiceInput({ voice = false }) { text ->
         snapshotFlow { loaded }.first { it } // po powrocie do aplikacji notatka dopiero się wczytuje
         val before = state!!
         undo += before
@@ -589,11 +550,7 @@ private fun FormatBar(
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                 val link = linkIn(currentLine(field.value))
                 if (link != null) tool(R.drawable.ic_external_link, stringResource(R.string.open_link)) {
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri()))
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, R.string.no_browser, Toast.LENGTH_LONG).show()
-                    }
+                    context.openUrl(link)
                 }
                 tool(R.drawable.ic_square_check, stringResource(R.string.checkbox), isTask, click = checkbox)
                 tool(R.drawable.ic_list, stringResource(R.string.bullet), block == "-", !isTask) { format { toggleBlock(it, "-") } }
@@ -614,13 +571,13 @@ private fun FormatBar(
 }
 
 @Composable
-private fun PictureMenu(camera: () -> Unit, gallery: () -> Unit, button: @Composable (() -> Unit) -> Unit) {
+private fun PictureMenu(from: PicturePicker, button: @Composable (() -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        button { open = true }
+        button { if (from.camera == null) from.gallery() else open = true }
         DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.take_photo)) }, { open = false; camera() }, leadingIcon = { Glyph(R.drawable.ic_camera, null, size = 20.dp) })
-            DropdownMenuItem({ Text(stringResource(R.string.from_gallery)) }, { open = false; gallery() }, leadingIcon = { Glyph(R.drawable.ic_image, null, size = 20.dp) })
+            DropdownMenuItem({ Text(stringResource(R.string.take_photo)) }, { open = false; from.camera?.invoke() }, leadingIcon = { Glyph(R.drawable.ic_camera, null, size = 20.dp) })
+            DropdownMenuItem({ Text(stringResource(R.string.from_gallery)) }, { open = false; from.gallery() }, leadingIcon = { Glyph(R.drawable.ic_image, null, size = 20.dp) })
         }
     }
 }
@@ -646,30 +603,22 @@ private fun ReminderSheet(current: String, close: () -> Unit, pick: (String) -> 
     val context = LocalContext.current
     val old = Reminder.parse(current)
     var repeat by remember { mutableStateOf(old?.repeat.orEmpty()) }
-    val manager = remember { context.getSystemService(NotificationManager::class.java) }
-    var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = manager.areNotificationsEnabled() }
-    LaunchedEffect(Unit) { if (!allowed && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     fun set(at: LocalDateTime) {
         val r = Reminder(at, repeat)
         if (r.next(LocalDateTime.now()) == null) {
-            Toast.makeText(context, R.string.reminder_past, Toast.LENGTH_LONG).show()
+            context.toast(R.string.reminder_past)
             return
         }
         pick(r.toString())
         close()
     }
 
+    val pickTime = rememberTimePicker(::set)
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp), Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.reminder), style = MaterialTheme.typography.headlineSmall)
-            if (!allowed) {
-                Text(stringResource(R.string.notifications_off), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                TextButton({
-                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                }) { Text(stringResource(R.string.notification_settings)) }
-            }
+            NotificationWarning()
             FlowRow(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
                 for ((id, name) in REPEATS) FilterChip(repeat == id, { repeat = id }, { Text(stringResource(name)) }, shape = CircleShape)
             }
@@ -684,10 +633,7 @@ private fun ReminderSheet(current: String, close: () -> Unit, pick: (String) -> 
             option(stringResource(R.string.reminder_tomorrow), today.plusDays(1).atTime(9, 0))
             option(stringResource(R.string.reminder_week), today.plusWeeks(1).atTime(9, 0))
             ReminderRow(R.drawable.ic_plus, stringResource(R.string.reminder_pick), "") {
-                val start = old?.at?.takeIf { it > now } ?: now.plusHours(1)
-                DatePickerDialog(context, { _, y, m, d ->
-                    TimePickerDialog(context, { _, h, min -> set(LocalDateTime.of(y, m + 1, d, h, min)) }, start.hour, start.minute, DateFormat.is24HourFormat(context)).show()
-                }, start.year, start.monthValue - 1, start.dayOfMonth).show()
+                pickTime(old?.at?.takeIf { it > now } ?: now.plusHours(1))
             }
             if (current.isNotEmpty()) ReminderRow(R.drawable.ic_x, stringResource(R.string.delete_reminder), "") { pick(""); close() }
         }
@@ -731,7 +677,7 @@ private val WORD = Regex("""[\p{L}\p{N}]+""")
 @Composable
 private fun day(seconds: Long): String {
     val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
-    return if (date == LocalDate.now()) stringResource(R.string.today) else DateUtils.formatDateTime(LocalContext.current, seconds * 1000, DateUtils.FORMAT_SHOW_DATE)
+    return if (date == LocalDate.now()) stringResource(R.string.today) else formatDay(LocalContext.current, date)
 }
 
 /** Etykiety jednej lub wielu notatek; [apply] dostaje zmianę, która nie rusza etykiet nietkniętych w oknie. */

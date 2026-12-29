@@ -1,0 +1,12 @@
+<resources>
+    <string name="theme_system">Same as system</string>
+    <string name="share">Copy text</string>
+    <string name="copied">Copied</string>
+    <string name="from_gallery">Choose file</string>
+    <string name="tray_open">Open StickyNotes</string>
+    <string name="tray_quit">Quit</string>
+    <string name="reminder_running">The reminder shows up while StickyNotes is running, also when hidden in the tray.</string>
+    <string name="error_note_locked">“%s” is locked in Nextcloud, probably by an editor open in a browser. Your change is safe on this computer. If nobody is editing it there now, you can unlock it.</string>
+    <string name="unlock_failed">Nextcloud refused to unlock “%1$s” (error %2$d). Your change is safe on this computer and will be sent later.</string>
+    <string name="logged_in_as">Connected as %1$s. After you log out, synced notes disappear from this computer and stay in Nextcloud.</string>
+</resources>

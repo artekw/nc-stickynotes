@@ -1,0 +1,12 @@
+<resources>
+    <string name="theme_system">Jak w systemie</string>
+    <string name="share">Kopiuj tekst</string>
+    <string name="copied">Skopiowano</string>
+    <string name="from_gallery">Wybierz plik</string>
+    <string name="tray_open">Otwórz Karteczki</string>
+    <string name="tray_quit">Zakończ</string>
+    <string name="reminder_running">Przypomnienie pokaże się, gdy Karteczki działają, także schowane w zasobniku.</string>
+    <string name="error_note_locked">Notatka „%s” jest zablokowana w Nextcloud, pewnie przez edytor w przeglądarce. Zmiana jest bezpieczna na tym komputerze. Jeśli nikt jej tam teraz nie edytuje, możesz ją odblokować.</string>
+    <string name="unlock_failed">Nextcloud nie pozwolił odblokować notatki „%1$s” (błąd %2$d). Zmiana jest bezpieczna na tym komputerze, wyślę ją później.</string>
+    <string name="logged_in_as">Połączono jako %1$s. Po wylogowaniu zsynchronizowane notatki znikną z tego komputera i zostaną w Nextcloud.</string>
+</resources>
