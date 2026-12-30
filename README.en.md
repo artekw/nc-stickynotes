@@ -146,3 +146,7 @@ They run without an emulator, against a fake API. To run the sync scenarios agai
 ## License
 
 [MIT](LICENSE). The DM Sans and Playfair Display fonts (OFL) and the Lucide icons (ISC) have their licenses in `app/src/main/assets/licenses`.
+
+---
+
+This app was created with the help of AI.
