@@ -32,6 +32,7 @@ import org.jetbrains.skia.Surface
 import org.json.JSONObject
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
+import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.Toolkit
@@ -39,6 +40,8 @@ import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.URI
+import java.net.URISyntaxException
 import java.net.URLDecoder
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -58,9 +61,10 @@ import javax.swing.text.html.HTMLEditorKit
 import javax.swing.text.html.parser.ParserDelegator
 import javax.xml.parsers.DocumentBuilderFactory
 
-// Linuksowe odpowiedniki app/src/main/java/pl/karteczki/Platform.kt: te same nazwy, inna treść.
+// Odpowiedniki app/src/main/java/pl/karteczki/Platform.kt na komputerze: te same nazwy, inna treść. Osobne dla Windows są w Windows.kt.
 
-const val PLATFORM = "Linux"
+val WINDOWS = System.getProperty("os.name").startsWith("Windows")
+val PLATFORM = if (WINDOWS) "Windows" else "Linux"
 const val DESKTOP = true
 val CARD_WIDTH = 220.dp
 
@@ -72,7 +76,9 @@ class Context(val filesDir: File, val cacheDir: File) {
     init {
         for (dir in listOf(filesDir, cacheDir)) {
             dir.mkdirs()
-            Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------"))
+            if (!WINDOWS) Files.setPosixFilePermissions( // w Windows AppData i tak widzi tylko właściciel
+                dir.toPath(), PosixFilePermissions.fromString("rwx------"),
+            )
         }
     }
 
@@ -83,10 +89,11 @@ class Context(val filesDir: File, val cacheDir: File) {
     fun openUrl(url: String) {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return
         try {
-            ProcessBuilder("xdg-open", url).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+            if (WINDOWS) Desktop.getDesktop().browse(URI(url))
+            else ProcessBuilder("xdg-open", url).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
         } catch (_: IOException) {
             toast(R.string.no_browser)
-        }
+        } catch (_: URISyntaxException) { } // zepsuty link w notatce
     }
 
     fun share(title: String, text: String) {
@@ -271,6 +278,7 @@ class PicturePicker(val camera: (() -> Unit)?, val gallery: () -> Unit)
 
 private fun chooseFiles(title: String, multiple: Boolean, vararg extensions: String): List<File> = FileDialog(Frame.getFrames().firstOrNull { it.isShowing }, title).run {
     isMultipleMode = multiple
+    if (WINDOWS) file = extensions.joinToString(";") { "*.$it" } // Windows pomija filtr z następnej linii
     setFilenameFilter { _, name -> name.substringAfterLast('.').lowercase() in extensions }
     isVisible = true // czeka na wybór
     files.toList()

@@ -135,6 +135,10 @@
     <string name="error_storage">Brak miejsca w Nextcloud</string>
     <string name="error_response">Serwer zwrócił nieoczekiwaną odpowiedź</string>
     <string name="error_connection">Brak połączenia z Nextcloud</string>
+    <string name="cause_certificate">system nie ufa certyfikatowi serwera</string>
+    <string name="cause_unknown_host">nie znaleziono adresu serwera</string>
+    <string name="cause_connect_timeout">nie można połączyć się z adresem serwera</string>
+    <string name="cause_timeout">serwer nie przysłał odpowiedzi na czas</string>
     <string name="sort_newest">Ostatnio edytowane</string>
     <string name="sort_oldest">Najdawniej edytowane</string>
     <string name="sort_az">Tytuł A–Z</string>

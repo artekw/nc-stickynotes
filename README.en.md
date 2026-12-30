@@ -43,8 +43,16 @@ The same app runs on your computer, with the same notes, labels, reminders and p
 - **Tray:** closing the window hides the app to its tray icon. Click the icon to bring it back; its menu has new note, new list, sync and **Quit**.
 - **Reminders** show up while the app is running. To start it with your computer, add `/opt/karteczki/bin/Karteczki --tray` to startup applications.
 - **Keys:** Ctrl+N makes a new note, Esc goes back to the list. Right-click selects a card.
-- **Install (Fedora):** `sudo dnf install ./karteczki-1.9-1.x86_64.rpm`
+- **Install (Fedora):** `sudo dnf install ./karteczki-1.9.2-1.x86_64.rpm`
 - **Data** is in `~/.local/share/karteczki`, including the app password in a file only you can read.
+
+## On Windows
+
+The same app as on Linux, with a tray icon. It needs 64-bit Windows 10 or 11.
+
+- **Install:** run `karteczki-1.9.2-setup.exe`. It needs no administrator rights, and you can choose to start the app with Windows. The file is not signed, so SmartScreen may warn you: choose **More info**, then **Run anyway**.
+- **Reminders** show up as Windows notifications while the app is running.
+- **Data** is in `%LOCALAPPDATA%\karteczki`, including the app password, and stays there after you uninstall. To remove it too, log out in the app first, then delete that folder.
 
 ## Requirements
 
@@ -121,7 +129,9 @@ The Linux package (also needs `rpmbuild`) ends up in `desktop/build/compose/bina
 ./gradlew :desktop:packageRpm
 ```
 
-The `desktop` module compiles the same files from `app/src/main/java`. Platform differences live in `Platform.kt` (Android) and `Linux.kt`.
+The `desktop` module compiles the same files from `app/src/main/java`. Platform differences live in `Platform.kt` (Android), `Linux.kt` and `Windows.kt`.
+
+The Windows installer is built on Linux: `desktop/windows/build.sh WINDOWS_JDK_DIRECTORY`. What it needs is listed at the top of the script.
 
 ## Tests
 

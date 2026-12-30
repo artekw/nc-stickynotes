@@ -5,8 +5,11 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
+import java.security.cert.CertificateException
 import java.util.Base64
 import java.util.UUID
 
@@ -19,19 +22,20 @@ class LockedError(val title: String, val remoteId: Long?) : IOException()
 
 data class Account(val server: String, val user: String, val password: String)
 
-class Response(val bytes: ByteArray, val lastModified: Long) {
+class Response(val bytes: ByteArray, val lastModified: Long, val nextChunk: String?) {
     val body get() = bytes.decodeToString()
 }
 
 private fun http(
     method: String, url: String, account: Account? = null,
     body: ByteArray? = null, type: String = "application/json", ifMatch: String = "",
+    readTimeout: Int = 60_000,
 ): Response {
     val c = URL(url).openConnection() as HttpURLConnection
     try {
         c.requestMethod = method
         c.connectTimeout = 15_000
-        c.readTimeout = 60_000
+        c.readTimeout = readTimeout
         c.instanceFollowRedirects = false // nie wysyłaj hasła pod inny adres
         c.setRequestProperty("User-Agent", local("Karteczki", "StickyNotes") + " ($PLATFORM)") // tak nazwie się hasło aplikacji w Nextcloud
         c.setRequestProperty("Accept", "application/json")
@@ -49,7 +53,7 @@ private fun http(
         val code = c.responseCode
         val bytes = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
         if (code !in 200..299) throw HttpError(code, bytes.decodeToString())
-        return Response(bytes, c.lastModified / 1000)
+        return Response(bytes, c.lastModified / 1000, c.getHeaderField("X-Notes-Chunk-Cursor"))
     } finally {
         c.disconnect()
     }
@@ -60,8 +64,16 @@ class Api(private val account: Account) {
     private val base = "${account.server}/index.php/apps/notes/api/v1/notes"
 
     /** Wszystkie notatki; niezmienione od [since] mają samo pole "id". */
-    fun list(since: Long): Pair<JSONArray, Long> =
-        http("GET", "$base?pruneBefore=$since", account).let { JSONArray(it.body) to it.lastModified }
+    fun list(since: Long): Pair<JSONArray, Long> {
+        val all = JSONArray()
+        var cursor = ""
+        while (true) { // w porcjach, bo wszystkie naraz wolny serwer zbiera dłużej, niż wolno czekać
+            // Za pierwszym razem serwer czyta każdy plik, zanim odda choćby pierwszą porcję.
+            val r = http("GET", "$base?pruneBefore=$since&chunkSize=50$cursor", account, readTimeout = if (since == 0L) 300_000 else 60_000)
+            JSONArray(r.body).let { for (i in 0 until it.length()) all.put(it[i]) } // ostatnia zawiera też same "id" wszystkich notatek
+            cursor = "&chunkCursor=" + (r.nextChunk ?: return all to r.lastModified)
+        }
+    }
 
     fun create(n: Note) = noteFromJson(JSONObject(http("POST", base, account, n.toJson().toString().toByteArray()).body))
 
@@ -142,5 +154,11 @@ fun errorText(context: Context, e: Exception): String = when (e) {
         else -> context.getString(R.string.error_server, e.code)
     }
     is JSONException -> context.getString(R.string.error_response)
-    else -> context.getString(R.string.error_connection)
+    else -> context.getString(R.string.error_connection) + ": " + when {
+        generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException } -> context.getString(R.string.cause_certificate)
+        e is UnknownHostException -> context.getString(R.string.cause_unknown_host)
+        e is SocketTimeoutException && e.message.orEmpty().contains("connect", true) -> context.getString(R.string.cause_connect_timeout)
+        e is SocketTimeoutException -> context.getString(R.string.cause_timeout)
+        else -> e.message ?: e.javaClass.simpleName
+    }
 }
