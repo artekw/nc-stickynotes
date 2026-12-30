@@ -143,3 +143,7 @@ Działają bez emulatora, na atrapie API. Aby scenariusze synchronizacji przesz�
 ## Licencja
 
 [MIT](LICENSE). Czcionki DM Sans i Playfair Display (OFL) oraz ikony Lucide (ISC) mają licencje w `app/src/main/assets/licenses`.
+
+---
+
+Program powstał przy wsparciu AI.
