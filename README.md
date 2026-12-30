@@ -41,7 +41,7 @@ Ten sam program działa na komputerze: te same notatki, etykiety, przypomnienia 
 - **Zasobnik:** zamknięcie okna chowa Karteczki do ikony w zasobniku. Kliknięcie ją otwiera, a w menu są nowa notatka, nowa lista, synchronizacja i **Zakończ**.
 - **Przypomnienia** pokazują się, gdy program działa. Aby startował z komputerem, dodaj do programów startowych `/opt/karteczki/bin/Karteczki --tray`.
 - **Klawisze:** Ctrl+N to nowa notatka, Esc wraca do listy. Prawy przycisk myszy zaznacza kartę.
-- **Instalacja (Fedora):** `sudo dnf install ./karteczki-1.9-1.x86_64.rpm`
+- **Instalacja (Fedora):** `sudo dnf install ./karteczki-1.9.2-1.x86_64.rpm`
 - **Dane** leżą w `~/.local/share/karteczki`, razem z hasłem aplikacji w pliku dostępnym tylko dla Ciebie.
 
 ## Wymagania

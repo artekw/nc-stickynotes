@@ -135,6 +135,10 @@
     <string name="error_storage">Nextcloud is out of storage</string>
     <string name="error_response">The server returned an unexpected response</string>
     <string name="error_connection">Cannot connect to Nextcloud</string>
+    <string name="cause_certificate">the system does not trust the server\'s certificate</string>
+    <string name="cause_unknown_host">server address not found</string>
+    <string name="cause_connect_timeout">no connection to the server address</string>
+    <string name="cause_timeout">the server did not answer in time</string>
     <string name="sort_newest">Recently edited</string>
     <string name="sort_oldest">Least recently edited</string>
     <string name="sort_az">Title A–Z</string>

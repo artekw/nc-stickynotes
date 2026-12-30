@@ -43,6 +43,40 @@ class LinuxTest {
         }
     }
 
+    /** Serwer zapowiada keep-alive, a zamyka połączenie, gdy idzie już następne zapytanie; POST nie może wtedy ani zginąć, ani pójść dwa razy. */
+    @Test fun `nowa notatka po zerwanym polaczeniu`() {
+        setUpNetwork()
+        val posts = java.util.concurrent.atomic.AtomicInteger()
+        java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress()).use { server ->
+            kotlin.concurrent.thread(isDaemon = true) {
+                while (!server.isClosed) try {
+                    server.accept().use {
+                        val post = it.getInputStream().run { ByteArray(9999).let { b -> String(b, 0, read(b).coerceAtLeast(0)) } }.startsWith("POST")
+                        if (post) posts.incrementAndGet()
+                        val body = if (post) """{"id":1,"etag":"a","title":"t","content":"c","category":"","modified":1,"favorite":false}""" else "[]"
+                        it.getOutputStream().write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray())
+                        Thread.sleep(200)
+                    }
+                } catch (_: java.io.IOException) { }
+            }
+            val api = Api(Account("http://127.0.0.1:${server.localPort}", "u", "p"))
+            api.list(0)
+            assertEquals(1L, api.create(noteFromJson(org.json.JSONObject("""{"id":1,"etag":"","title":"t","content":"c","category":"","modified":1,"favorite":false}"""))).remoteId)
+        }
+        assertEquals(1, posts.get())
+    }
+
+    @Test fun `blad polaczenia podaje przyczyne`() {
+        Locale.setDefault(Locale.forLanguageTag("pl"))
+        fun text(e: Exception) = errorText(temp(), e).substringAfter("Brak połączenia z Nextcloud: ")
+        val tls = javax.net.ssl.SSLHandshakeException("PKIX").apply { initCause(java.security.cert.CertificateException()) }
+        assertEquals("system nie ufa certyfikatowi serwera", text(tls))
+        assertEquals("nie znaleziono adresu serwera", text(java.net.UnknownHostException("x")))
+        assertEquals("serwer nie przysłał odpowiedzi na czas", text(java.net.SocketTimeoutException("Read timed out")))
+        assertEquals("nie można połączyć się z adresem serwera", text(java.net.SocketTimeoutException("Connect timed out")))
+        assertEquals("Connection refused", text(java.net.ConnectException("Connection refused")))
+    }
+
     @Test fun `daty w obu jezykach`() {
         val at = LocalDateTime.parse("2031-01-12T09:05")
         fun both(l: String) = Locale.setDefault(Locale.forLanguageTag(l)).let { formatTime(temp(), at) + " | " + formatDay(temp(), at.toLocalDate()) + formatDay(temp(), java.time.LocalDate.now()).take(0) }

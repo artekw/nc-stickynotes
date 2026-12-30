@@ -43,7 +43,7 @@ The same app runs on your computer, with the same notes, labels, reminders and p
 - **Tray:** closing the window hides the app to its tray icon. Click the icon to bring it back; its menu has new note, new list, sync and **Quit**.
 - **Reminders** show up while the app is running. To start it with your computer, add `/opt/karteczki/bin/Karteczki --tray` to startup applications.
 - **Keys:** Ctrl+N makes a new note, Esc goes back to the list. Right-click selects a card.
-- **Install (Fedora):** `sudo dnf install ./karteczki-1.9-1.x86_64.rpm`
+- **Install (Fedora):** `sudo dnf install ./karteczki-1.9.2-1.x86_64.rpm`
 - **Data** is in `~/.local/share/karteczki`, including the app password in a file only you can read.
 
 ## Requirements

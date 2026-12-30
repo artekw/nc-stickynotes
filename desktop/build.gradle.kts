@@ -79,7 +79,7 @@ compose.desktop.application {
     nativeDistributions {
         targetFormats(TargetFormat.Rpm)
         packageName = "Karteczki"
-        packageVersion = "1.9"
+        packageVersion = "1.9.2"
         description = "Notatki synchronizowane z Nextcloud"
         vendor = "Artur Wronowski"
         licenseFile = rootDir.resolve("LICENSE")

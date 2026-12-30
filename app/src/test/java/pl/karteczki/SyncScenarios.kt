@@ -357,6 +357,14 @@ abstract class SyncScenarios(private val real: Boolean) {
         assertEquals("lokalna", local().single().content)
     }
 
+    @Test fun `ponad jedna porcja notatek`() {
+        repeat(120) { remoteCreate("n$it") }
+        sync()
+        assertEquals(120, local().size)
+        sync()
+        assertEquals(120, local().size)
+    }
+
     @Test fun `login flow v2`() {
         assumeTrue(!real)
         var opened = ""
@@ -402,10 +410,15 @@ class FakeNotes {
                 }
                 "/attachment/" in x.requestURI.path -> { file = files[x.requestURI.query.substringAfter("path=")]; (if (file == null) 404 else 200) to "" }
                 x.requestMethod == "GET" -> {
-                    val since = x.requestURI.query?.substringAfter("pruneBefore=")?.toLong() ?: 0
+                    val q = x.requestURI.query.orEmpty().split("&").associate { it.substringBefore("=") to it.substringAfter("=") }
+                    val since = q["pruneBefore"]?.toLong() ?: 0
                     x.responseHeaders.add("Last-Modified", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
                         .format(java.time.Instant.ofEpochSecond(touched.values.maxOrNull() ?: 0).atZone(java.time.ZoneOffset.UTC)))
-                    200 to JSONArray(notes.map { (k, v) -> if (touched[k]!! < since) JSONObject().put("id", k) else v }).toString()
+                    val rest = notes.filterKeys { touched[it]!! >= since && it > (q["chunkCursor"]?.toLong() ?: 0) }
+                    val chunk = rest.entries.take(q["chunkSize"]?.toInt() ?: rest.size)
+                    if (chunk.size < rest.size) x.responseHeaders.add("X-Notes-Chunk-Cursor", chunk.last().key.toString())
+                    val ids = if (chunk.size < rest.size) emptySet() else notes.keys - chunk.map { it.key }.toSet()
+                    200 to JSONArray(chunk.map { it.value } + ids.map { JSONObject().put("id", it) }).toString()
                 }
                 x.requestMethod == "POST" -> 200 to put(++next, JSONObject(body))
                 id !in notes -> 404 to "{}"

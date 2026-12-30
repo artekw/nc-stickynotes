@@ -57,8 +57,19 @@ private fun onlyInstance(dir: File, tray: Boolean): Boolean {
     return true
 }
 
-fun main(args: Array<String>) {
+/** Przed pierwszym połączeniem: Java czyta te ustawienia raz. */
+fun setUpNetwork() {
     System.setProperty("sun.net.http.retryPost", "false") // Java ponawia sama POST, co dałoby podwójną notatkę
+    System.setProperty("http.keepAlive", "false") // a bez ponowienia POST ginie na połączeniu, które serwer już zamknął
+    // Certyfikaty systemu (Fedora, openSUSE), razem z dodanymi przez użytkownika; bez nich Java zna tylko własną listę.
+    if (System.getProperty("javax.net.ssl.trustStore") == null) {
+        listOf("/etc/pki/java/cacerts", "/var/lib/ca-certificates/java-cacerts").firstOrNull { File(it).canRead() }
+            ?.let { System.setProperty("javax.net.ssl.trustStore", it) }
+    }
+}
+
+fun main(args: Array<String>) {
+    setUpNetwork()
     val context = Context(xdg("XDG_DATA_HOME", ".local/share"), xdg("XDG_CACHE_HOME", ".cache"))
     val tray = "--tray" in args // start przy logowaniu, bez okna
     if (!onlyInstance(context.filesDir, tray)) return
