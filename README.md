@@ -44,6 +44,14 @@ Ten sam program działa na komputerze: te same notatki, etykiety, przypomnienia 
 - **Instalacja (Fedora):** `sudo dnf install ./karteczki-1.9.2-1.x86_64.rpm`
 - **Dane** leżą w `~/.local/share/karteczki`, razem z hasłem aplikacji w pliku dostępnym tylko dla Ciebie.
 
+## Na Windows
+
+Ten sam program co na Linuksie, z ikoną w zasobniku. Potrzebuje 64-bitowego Windows 10 lub 11.
+
+- **Instalacja:** uruchom `karteczki-1.9.2-setup.exe`. Nie potrzebuje praw administratora, a start razem z Windows zaznaczasz w instalatorze. Plik nie jest podpisany, więc SmartScreen może ostrzec: wybierz **Więcej informacji** i **Uruchom mimo to**.
+- **Przypomnienia** pokazują się jako powiadomienia Windows, gdy program działa.
+- **Dane** leżą w `%LOCALAPPDATA%\karteczki`, razem z hasłem aplikacji, i zostają po odinstalowaniu. Aby usunąć też je, najpierw wyloguj się w programie, a potem usuń ten folder.
+
 ## Wymagania
 
 - Android 9 lub nowszy
@@ -118,7 +126,9 @@ Paczka dla Linuksa (potrzebny jest też `rpmbuild`) trafia do `desktop/build/com
 ./gradlew :desktop:packageRpm
 ```
 
-Moduł `desktop` kompiluje te same pliki z `app/src/main/java`. Różnice między systemami są w `Platform.kt` (Android) i `Linux.kt`.
+Moduł `desktop` kompiluje te same pliki z `app/src/main/java`. Różnice między systemami są w `Platform.kt` (Android), `Linux.kt` i `Windows.kt`.
+
+Instalator dla Windows powstaje na Linuksie: `desktop/windows/build.sh KATALOG_JDK_DLA_WINDOWS`. Czego potrzebuje, jest opisane na początku skryptu.
 
 ## Testy
 

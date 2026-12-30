@@ -42,6 +42,7 @@ private fun xdg(name: String, fallback: String) =
 
 /** Drugie uruchomienie tylko pokazuje okno pierwszego: dwa programy naraz psułyby synchronizację. */
 private fun onlyInstance(dir: File, tray: Boolean): Boolean {
+    if (WINDOWS) return onlyWindowsInstance(dir, tray) { show() }
     val file = File(dir, "socket")
     val address = UnixDomainSocketAddress.of(file.path)
     try {
@@ -61,6 +62,7 @@ private fun onlyInstance(dir: File, tray: Boolean): Boolean {
 fun setUpNetwork() {
     System.setProperty("sun.net.http.retryPost", "false") // Java ponawia sama POST, co dałoby podwójną notatkę
     System.setProperty("http.keepAlive", "false") // a bez ponowienia POST ginie na połączeniu, które serwer już zamknął
+    if (WINDOWS) return trustWindowsCertificates()
     // Certyfikaty systemu (Fedora, openSUSE), razem z dodanymi przez użytkownika; bez nich Java zna tylko własną listę.
     if (System.getProperty("javax.net.ssl.trustStore") == null) {
         listOf("/etc/pki/java/cacerts", "/var/lib/ca-certificates/java-cacerts").firstOrNull { File(it).canRead() }
@@ -70,7 +72,8 @@ fun setUpNetwork() {
 
 fun main(args: Array<String>) {
     setUpNetwork()
-    val context = Context(xdg("XDG_DATA_HOME", ".local/share"), xdg("XDG_CACHE_HOME", ".cache"))
+    val context = if (WINDOWS) File(System.getenv("LOCALAPPDATA"), "karteczki").let { Context(it, File(it, "cache")) }
+    else Context(xdg("XDG_DATA_HOME", ".local/share"), xdg("XDG_CACHE_HOME", ".cache"))
     val tray = "--tray" in args // start przy logowaniu, bez okna
     if (!onlyInstance(context.filesDir, tray)) return
     if (!tray) show()
@@ -89,6 +92,7 @@ fun main(args: Array<String>) {
                 delay(300) // zamykany edytor zapisuje notatkę
                 repo.ids() // zapisy idą po kolei, więc ten czeka na poprzednie
                 withTimeoutOrNull(5000) { if (repo.notes.value.orEmpty().any { it.dirty > 0 }) scope.launch { repo.sync() }.join() }
+                if (WINDOWS) removeWindowsTray()
                 exitApplication()
             }
             Unit
@@ -128,16 +132,20 @@ fun main(args: Array<String>) {
     }
 }
 
-/** Z pominięciem Tray() z tej biblioteki: rysuje ona ikonę starszą wersją Compose i wywala program. */
 private fun tray(context: Context, repo: Repo, scope: CoroutineScope, quit: () -> Unit) {
-    fun text(id: Int) = context.getString(id)
-    LinuxTrayInitializer.initialize("karteczki", icon(context).path, text(R.string.app_name), { show() }, {
-        Item(text(R.string.tray_open)) { show() }
-        Item(text(R.string.new_note)) { show(Opened(UUID.randomUUID().toString())) }
-        Item(text(R.string.new_list)) { show(Opened(UUID.randomUUID().toString(), list = true)) }
-        Item(text(R.string.sync)) { scope.launch { repo.sync() } }
-        Divider()
-        Item(text(R.string.tray_quit)) { quit() }
+    val name = context.getString(R.string.app_name)
+    val items = listOf( // null = kreska
+        R.string.tray_open to { show() },
+        R.string.new_note to { show(Opened(UUID.randomUUID().toString())) },
+        R.string.new_list to { show(Opened(UUID.randomUUID().toString(), list = true)) },
+        R.string.sync to { scope.launch { repo.sync() }; Unit },
+        null,
+        R.string.tray_quit to quit,
+    ).map { it?.let { (text, action) -> context.getString(text) to action } }
+    if (WINDOWS) return windowsTray(name, { show(it?.let(::Opened)) }, items)
+    // Z pominięciem Tray() z tej biblioteki: rysuje ona ikonę starszą wersją Compose i wywala program.
+    LinuxTrayInitializer.initialize("karteczki", icon(context).path, name, { show() }, {
+        for (i in items) if (i == null) Divider() else Item(i.first) { i.second() }
     })
 }
 
@@ -158,11 +166,13 @@ private suspend fun remind(context: Context, notes: List<Note>) {
 
 /** Czeka, aż powiadomienie zniknie; kliknięcie otwiera notatkę. */
 private fun notify(context: Context, note: Note) {
+    val title = note.title.ifEmpty { deriveTitle(note.content) }
+    if (WINDOWS) return windowsNotify(note.id, title, note.plainText())
     fun plain(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     try {
         val p = ProcessBuilder(
             "notify-send", "-a", context.getString(R.string.app_name), "-i", icon(context).path, "-u", "critical", // zostaje do zamknięcia
-            "-A", "default=" + context.getString(R.string.tray_open), "--", note.title.ifEmpty { deriveTitle(note.content) }, plain(note.plainText()),
+            "-A", "default=" + context.getString(R.string.tray_open), "--", title, plain(note.plainText()),
         ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         if (p.inputStream.bufferedReader().readText().trim() == "default") show(Opened(note.id))
     } catch (_: IOException) { } // brak notify-send

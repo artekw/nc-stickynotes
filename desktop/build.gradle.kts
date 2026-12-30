@@ -60,7 +60,7 @@ tasks.processResources {
 tasks.processTestResources { from(rootDir.resolve("app/src/test/resources")) { include("*.jex") } }
 
 dependencies {
-    implementation(compose.desktop.currentOs)
+    implementation(if (hasProperty("windows")) compose.desktop.windows_x64 else compose.desktop.currentOs) // -Pwindows: patrz windows/build.sh
     implementation("org.jetbrains.compose.material3:material3:1.13.0")
     implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
@@ -95,4 +95,14 @@ compose.desktop.application {
         }
     }
     buildTypes.release.proguard.isEnabled = false
+}
+
+/** Pliki .jar programu dla Windows; resztę instalatora składa windows/build.sh. */
+tasks.register<Sync>("windowsJars") {
+    val jars = files(tasks.jar, configurations.runtimeClasspath)
+    from(jars)
+    into(layout.buildDirectory.dir("windows/app"))
+    // Numer trzyma kolejność i rozdziela pliki o tej samej nazwie z androidx i org.jetbrains.
+    eachFile { name = "%03d-%s".format(jars.files.indexOf(file), name) }
+    duplicatesStrategy = DuplicatesStrategy.FAIL
 }
